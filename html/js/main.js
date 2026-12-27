@@ -1,0 +1,805 @@
+// ゲーム全体の進行と画面
+import * as THREE from '../vendor/three.module.js';
+import { planetInfo, wrapDelta, EARTH_GOAL } from './planet.js';
+import { planetSpecies, RARITY, TEMPER, needOf, hintText, zoneText } from './species.js';
+import { World, Portrait, HALF_DAY, VIEW } from './world.js';
+import { Player, EYE } from './player.js';
+import * as store from './store.js';
+import { Sound } from './audio.js';
+import { Hand, cameraModel, meatModel, herbModel } from './hand.js';
+import { MiniMap, markColor } from './minimap.js';
+import { hsl } from './boxes.js';
+import { Touch } from './touch.js';
+
+const VERSION = 3;       // 生成方法を変えたら上げる
+const PHOTO_RANGE = 20, WATER_RANGE = 11; // 水中のものは近づかないと写らない
+const SAVE_EVERY = 15;   // 自動保存の間隔（秒）
+const HINT_TIME = 180, HINT_WAIT = 600; // ヒント花火の表示時間と、次に打てるまでの時間（秒）
+const MAX_FLAGS = 10, SPEAR = 4.4, SWORD = 3.5; // 旗の上限、武器の届く距離
+const $ = id => document.getElementById(id);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const show = (id, on = true) => { $(id).hidden = !on; };
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true });
+} catch {
+  $('title').innerHTML = '<h1>セカイヲユタカニ</h1><p>このブラウザでは3D表示（WebGL）が使えません。設定でハードウェア アクセラレーションを有効にしてください。</p>';
+  throw new Error('WebGL unavailable');
+}
+renderer.shadowMap.enabled = true;
+const camera = new THREE.PerspectiveCamera(72, 1, .08, 400);
+camera.rotation.order = 'YXZ';
+const portrait = new Portrait(), hand = new Hand(camera), map = new MiniMap($('map'));
+const sound = new Sound();
+
+let mode = 'title';      // title / story / play / pause / book / bag / travel / cut / fire
+let save = null, finds = new Map(), world = null, player = null;
+let aimHeld = false, aimToggle = false, frame = { w: 0, h: 0 }, busy = false, bookPlanet = 1, bookPick = 0;
+const keys = new Set();
+let touch = false;       // 指で遊んでいるか
+// 画質。数字が大きいほど軽い
+const QUALITY = [{ dpr: 2, r: 94, shadow: 2048 }, { dpr: 1.25, r: 78, shadow: 1024 }, { dpr: 1, r: 60, shadow: 0 }];
+let quality = 0;
+let heard = null;
+let promptText = null, hintNote = null; // 表示中の文。変わったときだけ書きかえる
+
+// ---- 進行状況 ----
+const infoCache = new Map();
+function planetOf(i) {
+  const key = `${save.seed}:${i}`;
+  if (!infoCache.has(key)) { const info = planetInfo(save.seed, i); info.keepSea = save.keepSea.includes(i); infoCache.set(key, { info, species: i ? planetSpecies(info) : [] }); }
+  return infoCache.get(key);
+}
+const found = (p, s) => finds.get(`${p}:${s}`);
+const totalOf = p => planetOf(p).species.length, goalOf = p => needOf(planetOf(p).species);
+const countOf = p => planetOf(p).species.filter(d => found(p, d.i)).length;
+const cleared = p => countOf(p) >= goalOf(p);
+const stageNow = () => { let n = 0; for (let p = 1; p <= save.visited; p++) if (cleared(p)) n++; return Math.min(EARTH_GOAL, n); };
+let saveFailed = false;
+async function persist() {
+  try {
+    await store.putSave(save);
+    saveFailed = false;
+    return true;
+  } catch {
+    if (!saveFailed) toast('保存できませんでした', 'ブラウザの空き容量を確認してください');
+    saveFailed = true;
+    return false;
+  }
+}
+
+// ---- 自動保存 ----
+// 撮影と星の移動はその場で保存する。ここでは今いる場所と向きを保存する
+let saveTimer = 0;
+async function autosave() {
+  saveTimer = 0;
+  if (busy || !save.started || !['play', 'pause', 'book', 'bag', 'travel'].includes(mode)) return;
+  const r = v => Math.round(v * 100) / 100, p = player;
+  const pos = { planet: save.current, x: r(p.x), y: r(p.y), z: r(p.z), yaw: r(p.yaw), pitch: r(p.pitch) };
+  if (JSON.stringify(pos) === JSON.stringify(save.pos)) return;
+  save.pos = pos;
+  if (await persist()) { $('saved').classList.remove('on'); void $('saved').offsetWidth; $('saved').classList.add('on'); }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) touch && mode === 'play' ? pause() : autosave(); sound.sleep(document.hidden); });
+addEventListener('pagehide', autosave);
+
+function loadWorld(index) {
+  world?.dispose();
+  const { info, species } = planetOf(index), stage = index ? 0 : stageNow(), guests = [];
+  if (!index) for (let p = 1, n = 0; p <= save.visited && n < EARTH_GOAL; p++) {
+    if (!cleared(p)) continue;
+    n++;
+    const own = planetOf(p).species.filter(d => found(p, d.i)).map(d => ({ ...d, from: p })); // from：ふるさとの星
+    for (const zone of ['land', 'sky', 'water', 'cave']) guests.push(...own.filter(d => d.animal && d.zone === zone).slice(0, 1));
+    guests.push(...own.filter(d => !d.animal).slice(0, 2));
+  }
+  world = new World(info, species, stage, guests);
+  player = new Player(world.terrain);
+  if (save.pos?.planet === index) player.restore(save.pos);
+  world.scene.add(camera); // 手に持つものを一緒に描くため
+  world.prepare(player.x, player.z);
+  findView();
+  world.setFlags(flagsHere());
+  world.life.onFriend = befriend;
+  map.setWorld(world);
+  if (!index) save.held = 'camera';
+  heard = null;
+  sound.play(index ? info.biome : stage >= 3 ? 'revive' : 'ruin', info.seed);
+  updateHud();
+}
+
+// ---- 表示 ----
+function toast(title, note = '', img = '') {
+  const d = document.createElement('div');
+  d.className = 'toast';
+  d.innerHTML = `${img ? `<img src="${img}" alt="">` : ''}<div>${note ? `<small>${esc(note)}</small>` : ''}<b>${esc(title)}</b></div>`;
+  $('toasts').append(d);
+  while ($('toasts').children.length > (touch && innerHeight < 500 ? 3 : 4)) $('toasts').firstChild.remove();
+  setTimeout(() => { d.style.opacity = 0; setTimeout(() => d.remove(), 400); }, 4200);
+}
+
+function updateHud() {
+  const i = save.current, { info } = planetOf(i);
+  $('planet').textContent = i ? `${info.name}　${info.label}` : '地球';
+  const value = i ? countOf(i) / totalOf(i) : stageNow() / EARTH_GOAL;
+  $('meter').firstElementChild.style.width = `calc((100% - 4px) * ${value})`;
+  $('meter').lastElementChild.hidden = !i;
+  $('count').textContent = i ? `図鑑 ${countOf(i)} / ${totalOf(i)}` : `再生 ${stageNow()} / ${EARTH_GOAL}`;
+}
+
+function story(lines) {
+  mode = 'story';
+  show('hud', false); show('story');
+  return new Promise(done => {
+    let i = 0;
+    const p = $('story').firstElementChild;
+    p.textContent = lines[0];
+    $('story').onclick = () => { if (++i < lines.length) p.textContent = lines[i]; else { $('story').onclick = null; show('story', false); done(); } };
+  });
+}
+
+const fade = async clear => { $('fade').classList.toggle('clear', clear); await wait(620); };
+
+function play() {
+  for (const id of ['title', 'story', 'pause', 'travel', 'book', 'bag']) show(id, false);
+  show('hud');
+  mode = 'play';
+  sound.quiet(false);
+  lockPointer();
+}
+function lockPointer() {
+  if (touch) return;
+  try { $('view').requestPointerLock()?.catch?.(() => mode === 'play' && pause()); } catch { pause(); }
+}
+function release() {
+  keys.clear(); aimHeld = aimToggle = false;
+  fingers.clear(); closeCard();
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+function pause() { mode = 'pause'; release(); show('pause'); drawSound(); sound.quiet(true); autosave(); }
+
+// ---- ロケット ----
+let cut = null, viewYaw = 0;
+// ロケットのまわりで、いちばん見晴らしのよい方角を選ぶ
+function findView() {
+  const r = world.terrain.rocket, high = (a, d) => world.terrain.height(r.x + Math.sin(a) * d, r.z + Math.cos(a) * d);
+  let low = Infinity;
+  for (let i = 0; i < 24; i++) { const a = i / 24 * 6.283; let top = 0; for (let d = 3; d <= 24; d++) for (const s of [-.12, 0, .12]) top = Math.max(top, high(a + s, d)); if (top < low) { low = top; viewYaw = a; } }
+}
+function watchRocket(dist, up) {
+  const r = world.terrain.rocket, x = r.x + Math.sin(viewYaw) * dist, z = r.z + Math.cos(viewYaw) * dist;
+  camera.position.set(x, Math.max(r.y + up, world.terrain.height(x, z) + 1.8), z);
+}
+function flight(up) {
+  mode = 'cut'; release();
+  show('hud', false);
+  $('toasts').replaceChildren();
+  sound.quiet(true);
+  sound.fx(up ? 'launch' : 'arrive');
+  return new Promise(done => { cut = { up, t: 0, len: up ? 5.6 : 4.3, done }; });
+}
+
+async function travel(index) {
+  if (busy) return;
+  busy = true;
+  show('travel', false);
+  await flight(true);
+  await fade(false);
+  save.current = index;
+  save.pos = null;
+  if (save.hint) save.hint.points = [];
+  save.visited = Math.max(save.visited, index);
+  await persist();
+  loadWorld(index);
+  const landing = flight(false);
+  await fade(true);
+  await landing;
+  busy = false;
+  const stage = stageNow();
+  if (!index && stage >= EARTH_GOAL && !save.ended) {
+    save.ended = true; save.seenStage = stage; persist();
+    await story(['地球に、風のにおいが戻ってきた。', '遠い星々から送られた生き物や植物が、\nこの大地に根づいている。', 'うつむいていたヒトたちが、\n笑いながら駆けまわっている。', 'あなたのカメラが、世界を豊かにした。', '星は、まだ数えきれないほどある。\n\nロケットは、いつでも飛びたてる。']);
+  } else if (!index && stage > (save.seenStage || 0)) {
+    save.seenStage = stage; persist();
+    toast('緑が戻り、ヒトも元気になってきた', `再生 ${stage} / ${EARTH_GOAL}`);
+  } else if (index) toast(planetOf(index).info.name, countOf(index) ? 'もう一度おとずれた' : '新しい星に着陸した');
+  play();
+}
+
+function openTravel() {
+  mode = 'travel'; release(); autosave(); sound.fx('open');
+  const rows = [], next = save.visited + 1, open = save.visited === 0 || cleared(save.visited);
+  rows.push(`<li><button class="next" data-go="${next}" ${open ? '' : 'disabled'}><span>まだ見ぬ星へ</span><span>${open ? '出発できる' : `${esc(planetOf(save.visited).info.name)}であと${goalOf(save.visited) - countOf(save.visited)}種`}</span></button></li>`);
+  for (let i = save.visited; i >= 0; i--) {
+    const { info } = planetOf(i), here = i === save.current;
+    rows.push(`<li><button data-go="${i}" ${here ? 'disabled' : ''}><span>${esc(info.name)}${i ? `　${info.label}` : ''}</span><span>${here ? '今いる星' : i ? `${countOf(i)} / ${totalOf(i)}` : `再生 ${stageNow()} / ${EARTH_GOAL}`}</span></button></li>`);
+  }
+  $('places').innerHTML = rows.join('');
+  show('travel');
+}
+$('places').onclick = e => { const b = e.target.closest('button'); if (b && !b.disabled) travel(+b.dataset.go); };
+$('travel-close').onclick = play;
+
+// ---- 持ち替えと武器 ----
+const armed = () => save.held === 'weapon';
+const holding = () => !armed() ? 'camera' : player.wet ? 'spear' : 'sword';
+const HELD = { camera: '転送カメラ', sword: '剣', spear: 'ヤリ' };
+const ITEMS = {
+  meat: { name: 'ニク', make: meatModel, text: '生き物をたおすと手に入る。ずっしりと重い。使い道はまだ分からない。' },
+  herb: { name: 'ヤクソウ', make: herbModel, text: '植物を刈りとると手に入る。すっとするにおいがする。使い道はまだ分からない。' },
+};
+const iconOf = id => portrait.picture(`item:${id}`, ITEMS[id].make);
+
+function switchHand() {
+  if (!save.current) { sound.fx('denied'); return toast('地球では武器を持てない'); }
+  save.held = armed() ? 'camera' : 'weapon';
+  aimHeld = aimToggle = false;
+  sound.fx('hold', holding());
+}
+
+const D = new THREE.Vector3(), T = new THREE.Vector3();
+let strikeWait = 0, hpTimer = 0;
+function strike() {
+  if (strikeWait > 0) return;
+  strikeWait = .42;
+  hand.swing();
+  sound.fx('swing', player.wet);
+  camera.getWorldDirection(D);
+  const cp = camera.position, reach = player.wet ? SPEAR : SWORD;
+  let hit = null, best = 99;
+  for (const s of world.life.subjects()) {
+    const dx = wrapDelta(s.x - cp.x), dz = wrapDelta(s.z - cp.z), flat = Math.hypot(dx, dz), d = flat - s.radius;
+    if (d > reach || d >= best) continue;
+    T.set(cp.x + dx, Math.min(s.y + s.height, Math.max(s.y, cp.y + D.y * flat)), cp.z + dz);
+    const len = T.distanceTo(cp), facing = (T.x - cp.x) * D.x + (T.y - cp.y) * D.y + (T.z - cp.z) * D.z;
+    // 太い相手ほど、中心から外れていても当たる
+    if (len - s.radius > reach || facing < Math.cos(Math.min(1.3, .42 + Math.atan2(s.radius, Math.max(.4, flat)))) * len || !clearView(cp, T)) continue;
+    hit = s; best = d;
+  }
+  if (!hit) return;
+  const max = hit.hp, beaten = world.life.hurt(hit, player.x, player.z);
+  $('hp').textContent = beaten ? '' : '●'.repeat(hit.hp) + '○';
+  hpTimer = beaten ? 0 : 1.6;
+  sound.fx(beaten ? 'beat' : 'hit', max);
+  if (!beaten) return;
+  const id = hit.def.animal ? 'meat' : 'herb';
+  save.items[id]++;
+  toast(`${ITEMS[id].name}を手に入れた`, `持っている数 ${save.items[id]}`, iconOf(id));
+  persist();
+}
+
+function openBag() {
+  mode = 'bag'; release(); autosave(); sound.fx('open');
+  const own = Object.keys(ITEMS).filter(id => save.items[id]);
+  $('items').innerHTML = `<li><img src="${portrait.picture('item:camera', cameraModel)}" alt=""><div><b>転送カメラ</b><p>写した生き物や植物の情報を読みとり、地球へ転送する。写された本人は、少しまぶしいだけ。</p></div></li>` +
+    own.map(id => `<li><img src="${iconOf(id)}" alt=""><div><b>${ITEMS[id].name}　× ${save.items[id]}</b><p>${ITEMS[id].text}</p></div></li>`).join('');
+  show('bag');
+}
+$('bag-close').onclick = play;
+
+// ---- 旗 ----
+const flagsHere = () => (save.flags[save.current] ??= []);
+const flagNear = () => flagsHere().find(f => Math.hypot(wrapDelta(f.x - player.x), wrapDelta(f.z - player.z)) < 2.6 && Math.abs(f.y - player.y) < 3);
+function toggleFlag() {
+  const list = flagsHere(), near = flagNear();
+  if (near) { list.splice(list.indexOf(near), 1); sound.fx('unflag'); } else {
+    if (!player.ground) { sound.fx('denied'); return toast('ここには旗を立てられない', '地面に立って使おう'); }
+    if (list.length >= MAX_FLAGS) { sound.fx('denied'); return toast('旗はもう立てられない', `1つの星に${MAX_FLAGS}本まで。どれかを抜こう`); }
+    const used = list.map(f => f.c), c = [0, 1, 2, 3, 4, 5].find(i => !used.includes(i)) ?? list.length % 6, r = v => Math.round(v * 100) / 100;
+    list.push({ x: r(player.x - Math.sin(player.yaw) * 1.7), y: r(player.y), z: r(player.z - Math.cos(player.yaw) * 1.7), c });
+    const f = list[list.length - 1]; // 目の前が壁や段差なら、足もとに立てる
+    if (world.terrain.blocked(f.x, f.y + .1, f.z) || !world.terrain.blocked(f.x, f.y - .1, f.z)) { f.x = r(player.x); f.z = r(player.z); }
+    sound.fx('flag');
+  }
+  world.setFlags(list);
+  persist();
+}
+
+// ---- ヒント花火 ----
+const hintLeft = () => save.hint ? HINT_TIME - (save.play - save.hint.at) : 0;
+const hintWait = () => save.hint ? HINT_WAIT - (save.play - save.hint.at) : 0;
+const hintPoints = () => hintLeft() > 0 && save.hint.planet === save.current ? save.hint.points.filter(q => !found(save.current, q.i)) : [];
+const clockOf = s => `${Math.floor(Math.ceil(s) / 60)}:${String(Math.ceil(s) % 60).padStart(2, '0')}`;
+let fire = null;
+function firework() {
+  const deny = (a, b) => { sound.fx('denied'); toast(a, b); };
+  if (!save.current) return deny('地球では打ち上げられない', '星に着いてから使おう');
+  if (hintWait() > 0) return deny('花火はまだ準備中', `あと ${clockOf(hintWait())}`);
+  const { species } = planetOf(save.current), points = world.life.nearest(player.x, player.z).filter(q => !found(save.current, q.i));
+  if (!points.length) return deny('この星の図鑑はもう埋まっている');
+  const near = () => Math.round((Math.random() - .5) * 8); // だいたいの位置
+  save.hint = { planet: save.current, at: save.play, points: points.map(q => ({ i: q.i, x: q.x + near(), z: q.z + near(), animal: species[q.i].animal, color: markColor(species[q.i]) })) };
+  persist();
+  mode = 'fire'; keys.clear(); fingers.clear(); aimHeld = aimToggle = false;
+  show('hud', false);
+  world.prepare(world.terrain.rocket.x, world.terrain.rocket.z);
+  sound.fx('firework');
+  fire = { t: 0, shots: [1.25, 1.95, 2.55] };
+}
+function fireworkFrame(dt) {
+  const r = world.terrain.rocket, fx = world.particles, f = fire;
+  f.t += dt;
+  const rise = Math.min(1, f.t / 1.25), y = r.y + 8 + rise * 20;
+  if (f.t < 1.25) for (let i = 0; i < 3; i++) fx.emit({ x: r.x, y, z: r.z, vx: (Math.random() - .5), vy: -3, vz: (Math.random() - .5), life: .6, size: .22, color: hsl(42, 1, .65).multiplyScalar(1.3) });
+  while (f.shots.length && f.t >= f.shots[0]) {
+    const n = 3 - f.shots.length, at = { x: r.x + [0, -7, 7][n], y: r.y + [28, 24, 25][n], z: r.z + [0, 3, -3][n] }, h = [28, 175, 320][n];
+    f.shots.shift();
+    fx.burst(210, at, 12, i => ({ life: 1.3 + Math.random() * .8, size: .28, grav: 3.2, drag: 1.5, color: hsl(h + (i % 3) * 18, .95, i % 4 ? .6 : .85).multiplyScalar(1.25) }));
+  }
+  watchRocket(20, 2.4);
+  camera.lookAt(r.x, r.y + 7 + Math.min(1, f.t / 1.1) * 12, r.z);
+  world.update(dt, camera.position.x, camera.position.y, camera.position.z);
+  if (f.t < 4.2) return;
+  fire = null;
+  if (touch || document.pointerLockElement) { mode = 'play'; show('hud'); } else pause();
+  const n = save.hint.points.length;
+  toast(`${n}種の居場所が地図に出た`, `${HINT_TIME / 60}分間だけ見える`);
+}
+let ticked = 0;
+function countHint() {
+  const left = hintLeft(), n = Math.ceil(left);
+  if (n > 0 && n <= 10 && n !== ticked && hintPoints().length) sound.fx('tick', n);
+  if (ticked === 1 && n <= 0) { sound.fx('hintend'); toast('地図の印が消えた', `次の花火まで ${clockOf(hintWait())}`); }
+  ticked = n > 0 ? n : 0;
+}
+
+const met = new Set();
+function befriend(a) {
+  sound.fx('friend');
+  const home = a.def.from || save.current, key = `${save.current}:${home}:${a.def.i}`;
+  if (met.has(key)) return;
+  met.add(key);
+  toast(found(home, a.def.i) ? `${a.def.name}がなついた` : '見知らぬ生き物がなついた', 'うしろをついてくる');
+}
+
+// ---- 図鑑 ----
+function openBook() {
+  const pick = card; // 詳細を見ていた種があれば、そのページを開く
+  mode = 'book'; release(); autosave(); sound.fx('open');
+  bookPlanet = pick?.from || save.current || Math.max(1, save.visited);
+  bookPick = pick?.i || 0;
+  show('book');
+  drawBook();
+}
+function drawBook() {
+  if (!save.visited) {
+    $('tabs').innerHTML = '';
+    $('grid').innerHTML = '<p style="grid-column:1/-1">まだ何も記録されていません。ロケットに乗って、最初の星へ出かけましょう。</p>';
+    $('detail').innerHTML = '';
+    return;
+  }
+  const { info, species } = planetOf(bookPlanet), pic = d => found(bookPlanet, d.i)?.photo || portrait.silhouette(`${save.seed}:${bookPlanet}:${d.i}`, d);
+  $('tabs').innerHTML = Array.from({ length: save.visited }, (_, k) => k + 1).map(p => `<button data-p="${p}" aria-pressed="${p === bookPlanet}">${esc(planetOf(p).info.name)} ${countOf(p)}/${totalOf(p)}</button>`).join('');
+  $('grid').innerHTML = species.map(d => `<button data-s="${d.i}" aria-pressed="${d.i === bookPick}"><img src="${pic(d)}" alt="">${found(bookPlanet, d.i) ? esc(d.name) : '？？？'}</button>`).join('');
+  const d = species[bookPick], f = found(bookPlanet, d.i);
+  $('detail').innerHTML = `<img src="${pic(d)}" alt=""><h3>${f ? esc(d.name) : '？？？'}</h3>
+    <dl><dt>分類</dt><dd>${zoneText(d)}</dd><dt>レア度</dt><dd>${RARITY[d.rarity]}</dd>${f && d.animal ? `<dt>性格</dt><dd>${TEMPER[d.t.temper]}</dd>` : ''}<dt>見つけた星</dt><dd>${esc(info.name)}（${info.label}）</dd>${f ? `<dt>発見した日</dt><dd>${new Date(f.at).toLocaleDateString('ja-JP')}</dd>` : ''}</dl>
+    <p>${esc(f ? d.text : hintText(d))}</p>`;
+}
+$('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { bookPlanet = +b.dataset.p; bookPick = 0; drawBook(); } };
+$('grid').onclick = e => { const b = e.target.closest('button'); if (b) { bookPick = +b.dataset.s; drawBook(); } };
+$('book-close').onclick = play;
+
+// ---- 撮影 ----
+const aiming = () => mode === 'play' && !armed() && (aimHeld || aimToggle);
+const P = new THREE.Vector3(), F = new THREE.Vector3();
+
+function clearView(from, to) {
+  const d = from.distanceTo(to), n = Math.ceil(d / .2);
+  for (let i = 1; i < n; i++) {
+    const k = i / n;
+    if (world.terrain.solid(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k, from.z + (to.z - from.z) * k)) return false;
+  }
+  return true;
+}
+
+// ファインダーに写っている種を、種ごとに一番近いもの1つにまとめて返す
+function inFrame() {
+  const best = new Map(), cp = camera.position, hx = frame.w / innerWidth, hy = frame.h / innerHeight;
+  for (const s of world.life.subjects()) {
+    const key = save.current ? s.def.i : `${s.def.from || 0}:${s.def.i}`; // 地球には、いろいろな星の種がいる
+    const dx = wrapDelta(s.x - player.x), dz = wrapDelta(s.z - player.z), dist = Math.hypot(dx, dz) - s.radius;
+    if (dist > (s.def.zone === 'water' ? WATER_RANGE : PHOTO_RANGE) || (best.get(key)?.dist ?? 99) <= dist) continue;
+    for (const k of [.5, .85, .2]) {
+      P.set(player.x + dx, s.y + s.height * k, player.z + dz);
+      F.copy(P).project(camera);
+      if (F.z > 1 || Math.abs(F.x) > hx || Math.abs(F.y) > hy || !clearView(cp, P)) continue;
+      const px = Math.max(s.height, s.radius * 2) / Math.max(.5, cp.distanceTo(P)) / Math.tan(camera.fov * Math.PI / 360) * innerHeight / 2;
+      best.set(key, { def: s.def, dist, px, sx: (F.x + 1) / 2 * innerWidth, sy: (1 - F.y) / 2 * innerHeight, at: s });
+      break;
+    }
+  }
+  return best;
+}
+
+let markTimer = 0;
+function drawMarks(dt) {
+  if ((markTimer -= dt) > 0) return;
+  markTimer = .08;
+  $('marks').innerHTML = [...inFrame().values()].map(m => {
+    const known = !save.current || found(save.current, m.def.i);
+    const home = save.current ? '' : `<small>${esc(planetOf(m.def.from || 0).info.name)}</small>`;
+    return `<span class="${known ? '' : 'new'}" style="left:${m.sx | 0}px;top:${m.sy | 0}px">${known ? esc(m.def.name) : '？？？'}${home}</span>`;
+  }).join('');
+}
+
+// ---- 地球で撮ったときの詳細 ----
+let card = null, cardLeft = 0;
+function openCard(def, photo, others) {
+  const from = def.from, { info } = planetOf(from || 0), f = from && found(from, def.i);
+  card = { from, i: def.i }; cardLeft = 16;
+  $('toasts').replaceChildren();
+  $('card').innerHTML = `<img src="${photo}" alt=""><div><h3>${esc(def.name)}</h3>
+    <dl><dt>ふるさと</dt><dd><b>${esc(info.name)}</b>${from ? `（${info.label}）` : ''}</dd><dt>分類</dt><dd>${zoneText(def)}</dd>${from ? `<dt>レア度</dt><dd>${RARITY[def.rarity]}</dd>` : ''}${def.animal ? `<dt>性格</dt><dd>${TEMPER[def.t.temper]}</dd>` : ''}${f ? `<dt>発見した日</dt><dd>${new Date(f.at).toLocaleDateString('ja-JP')}</dd>` : ''}</dl>
+    <p>${esc(from ? def.text : '地球に自力で芽生えた木。星々から命が届くたびに、数を増やしている。')}</p>
+    ${others.length ? `<p class="also">いっしょに写ったもの：${others.map(d => `${esc(d.name)}（${esc(planetOf(d.from || 0).info.name)}）`).join('、')}</p>` : ''}
+    ${from ? `<small>${touch ? 'タップで図鑑を開く' : '<kbd>Tab</kbd>図鑑で見る'}</small>` : ''}</div>`;
+  $('card').scrollTop = 0;
+  show('card');
+}
+function closeCard() { card = null; show('card', false); }
+
+// 転送の光。本体は星に残る
+function beam(s) {
+  for (let i = 0; i < 34; i++) { const a = i * 2.4, r = s.radius * (.3 + (i % 5) * .16); world.particles.emit({ x: s.x + Math.cos(a) * r, y: s.y + s.height * (i % 7) / 7, z: s.z + Math.sin(a) * r, vy: 3 + (i % 4) * 2, life: .7 + (i % 5) * .18, size: .09, color: hsl(168, .9, i % 3 ? .6 : .85) }); }
+}
+
+async function shoot() {
+  camera.updateMatrixWorld();
+  const hits = [...inFrame().values()].sort((a, b) => a.dist - b.dist), planet = save.current;
+  hand.root.visible = false;
+  const ratio = renderer.getPixelRatio(), fine = Math.min(devicePixelRatio, 2);
+  if (ratio < fine) renderer.setPixelRatio(fine); // 画質を下げていても、写真はきれいに撮る
+  renderer.render(world.scene, camera); // 描いた直後に写し取る
+  const src = renderer.domElement, k = src.width / innerWidth, fx = (innerWidth - frame.w) / 2, fy = (innerHeight - frame.h) / 2;
+  const full = document.createElement('canvas');
+  full.width = frame.w * k; full.height = frame.h * k;
+  full.getContext('2d').drawImage(src, fx * k, fy * k, full.width, full.height, 0, 0, full.width, full.height);
+  if (ratio < fine) renderer.setPixelRatio(ratio);
+  // 主役（いちばん中央に近い種）は写真全体、ほかの種はその周りを切り抜く
+  const off = m => Math.hypot(m.sx - innerWidth / 2, m.sy - innerHeight / 2);
+  const star = hits.reduce((a, b) => !a || off(b) < off(a) ? b : a, null);
+  const develop = m => {
+    const h = m === star ? frame.h : Math.min(frame.h, Math.max(frame.h * .3, m.px * 1.7)), w = h * 4 / 3;
+    const x = Math.min(frame.w - w, Math.max(0, m.sx - fx - w / 2)), y = Math.min(frame.h - h, Math.max(0, m.sy - fy - h / 2));
+    const c = document.createElement('canvas');
+    c.width = 480; c.height = 360;
+    c.getContext('2d').drawImage(full, x * k, y * k, w * k, h * k, 0, 0, 480, 360);
+    return c.toDataURL('image/jpeg', .85);
+  };
+  $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on');
+  sound.fx('shutter');
+  if (!hits.length) sound.fx('miss');
+  if (!planet) closeCard();
+  if (!hits.length) return toast(planet ? '何も写っていなかった' : '生き物や植物は写っていなかった', planet || stageNow() ? 'もっと近づいてみよう' : '今の地球には、まだ何もいない');
+  if (!planet) { // 地球では、写した種のふるさとと詳しい情報を見せる
+    sound.fx('retake', star.def.rarity);
+    if (touch) aimToggle = false;
+    return openCard(star.def, develop(star), hits.filter(m => m !== star).map(m => m.def));
+  }
+
+  const before = cleared(planet), jobs = [];
+  const fresh = hits.filter(m => !found(planet, m.def.i)).map(m => m.def.rarity);
+  sound.fx(fresh.length ? 'found' : 'retake', Math.max(0, ...fresh));
+  if (fresh.length) sound.fx('send');
+  for (const m of hits) {
+    const def = m.def, id = `${planet}:${def.i}`, old = finds.get(id);
+    if (old && m !== star) continue; // 背景に写っただけでは差し替えない
+    const photo = develop(m), rec = { id, planet, species: def.i, photo, at: old?.at || Date.now() };
+    finds.set(id, rec);
+    jobs.push(store.putFind(rec));
+    if (!old) { toast(def.name, `新発見！ ${RARITY[def.rarity]}　地球へ転送した`, photo); beam(m.at); }
+    else toast(def.name, '写真を差し替えた', photo);
+  }
+  updateHud();
+  if (!before && cleared(planet)) {
+    sound.fx('clear');
+    const s = stageNow(), n = planet === save.visited;
+    toast(n ? '次の星へ行けるようになった' : '図鑑が80%をこえた', s >= EARTH_GOAL && !save.ended ? '地球がよみがえろうとしている。帰ってみよう' : '地球にも緑が戻りはじめている');
+  }
+  try { await Promise.all(jobs); } catch { toast('写真を保存できませんでした', 'ブラウザの空き容量を確認してください'); }
+}
+
+// ---- 入力 ----
+const nearRocket = () => { const r = world.terrain.rocket; return Math.hypot(wrapDelta(r.x - player.x), wrapDelta(r.z - player.z)) < 4.6; };
+
+for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(type, () => sound.unlock(), true);
+addEventListener('click', e => { if (e.target.closest('button, #story') && !e.target.closest('#pad')) sound.fx('click'); });
+
+function drawSound() {
+  $('vol-bgm').value = sound.set.bgm * 100;
+  $('vol-sfx').value = sound.set.sfx * 100;
+  $('mute').textContent = sound.set.mute ? '音を出す' : '音を消す';
+}
+$('vol-bgm').oninput = e => { sound.volume({ bgm: e.target.value / 100, mute: false }); drawSound(); };
+$('vol-sfx').oninput = e => { sound.volume({ sfx: e.target.value / 100, mute: false }); drawSound(); };
+$('vol-sfx').onchange = () => sound.fx('found', 0);
+function toggleMute() {
+  sound.volume({ mute: !sound.set.mute });
+  drawSound();
+  if (mode === 'play') toast(sound.set.mute ? '音を消した' : '音を出した');
+}
+$('mute').onclick = toggleMute;
+
+addEventListener('keydown', e => {
+  if (e.code === 'Tab' && ['play', 'book', 'bag', 'travel', 'pause', 'fire'].includes(mode)) e.preventDefault();
+  if (e.repeat) return;
+  if (e.code === 'KeyM') return toggleMute();
+  if (mode === 'book' && (e.code === 'Tab' || e.code === 'Escape')) { sound.fx('close'); return play(); }
+  if (mode === 'bag' && ['KeyI', 'Escape', 'Tab'].includes(e.code)) { sound.fx('close'); return play(); }
+  if (mode === 'travel' && e.code === 'Escape') return play();
+  if (mode !== 'play') return;
+  if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  keys.add(e.code);
+  if (e.code === 'Tab') openBook();
+  if (e.code === 'KeyI') openBag();
+  if (e.code === 'KeyQ') switchHand();
+  if (e.code === 'KeyT') toggleFlag();
+  if (e.code === 'KeyH') firework();
+  if (e.code === 'KeyN') { map.toggle(); sound.fx('click'); }
+  if (e.code === 'KeyF' && !armed()) aimToggle = !aimToggle;
+  if (e.code === 'KeyE' && nearRocket()) openTravel();
+  if (e.code === 'KeyR') player.reset();
+});
+
+// 指での操作。指で触れたら画面のボタンを出し、マウスを使ったら引っこめる
+function look(dx, dy, k) {
+  k *= camera.fov / fovOf(false);
+  player.yaw -= dx * k;
+  player.pitch = Math.max(-1.55, Math.min(1.55, player.pitch - dy * k));
+}
+const ACTS = {
+  act: () => armed() ? strike() : aiming() ? shoot() : aimToggle = true,
+  sub: () => aiming() ? aimToggle = false : switchHand(),
+  book: openBook, bag: openBag, fire: firework, flag: toggleFlag, pause,
+  map: () => { map.toggle(); sound.fx('click'); },
+  prompt: () => nearRocket() ? openTravel() : flagNear() && toggleFlag(),
+};
+const fingers = new Touch($('view'), $('pad'), $('stick'), [$('map'), $('prompt'), $('card')], { look: (dx, dy) => mode === 'play' && look(dx, dy, .0052), act: name => mode === 'play' && ACTS[name]() });
+function setTouch(on) {
+  if (on === touch) return;
+  touch = on;
+  document.body.classList.toggle('touch', on);
+  promptText = hintNote = null;
+  if (on && document.pointerLockElement) document.exitPointerLock(); // マウスで始めて、途中から指に変えたとき
+  if (on && !quality) setQuality(1);
+  if (!on) { fingers.clear(); setQuality(0); }
+}
+addEventListener('pointerdown', e => setTouch(e.pointerType !== 'mouse'), true);
+addEventListener('gesturestart', e => e.preventDefault()); // iPhone の2本指での拡大を止める
+function drawPad() {
+  const on = touch && mode === 'play', aim = aiming();
+  show('pad', on);
+  if (!on) return;
+  const put = (id, text) => { const b = $(id); if (b.textContent !== text) b.textContent = text; };
+  put('b-act', armed() ? '攻撃' : aim ? '撮影' : '構える');
+  put('b-sub', aim ? 'やめる' : '持ち替え');
+  put('b-jump', player.wet ? '浮かぶ' : 'ジャンプ');
+  show('b-sub', aim || !!save.current);
+  $('b-act').classList.toggle('hot', aim);
+}
+$('back').onclick = () => { player.reset(); play(); };
+for (const b of document.querySelectorAll('.full')) {
+  b.hidden = !document.fullscreenEnabled;
+  b.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); };
+}
+
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => { keys.clear(); fingers.clear(); aimHeld = false; });
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('mousedown', e => {
+  if (mode !== 'play' || touch) return;
+  if (!document.pointerLockElement) return lockPointer();
+  if (e.button === 2) { if (armed()) { sound.fx('denied'); toast('今は武器を持っている', 'Q で転送カメラに持ち替えよう'); } else aimHeld = true; }
+  if (e.button === 0) { if (armed()) strike(); else if (aiming()) shoot(); }
+});
+addEventListener('mouseup', e => { if (e.button === 2) aimHeld = false; });
+addEventListener('mousemove', e => {
+  if (mode !== 'play' || !document.pointerLockElement || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+  look(e.movementX, e.movementY, .0022);
+});
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && mode === 'play' && !touch) pause(); });
+$('resume').onclick = play;
+$('to-title').onclick = () => { show('pause', false); toTitle(); };
+
+// ---- タイトル ----
+function toTitle() {
+  mode = 'title';
+  sound.quiet(false);
+  show('hud', false); show('title'); show('confirm', false);
+  show('continue', !!save?.started);
+  show('note', oldSave);
+  if (save?.started) $('continue').textContent = `つづきから（${planetOf(save.current).info.name}）`;
+}
+const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: { meat: 0, herb: 0 }, flags: {}, hint: null, keepSea: [] });
+let oldSave = false; // 今の版では読めない、前の版のセーブがある
+async function newGame() {
+  if (busy) return;
+  busy = true;
+  try { await store.clearFinds(); } catch { /* 消せなくても新しい記録で上書きされる */ }
+  finds = new Map();
+  oldSave = false;
+  met.clear();
+  save = { ...blank(), seed: crypto.getRandomValues(new Uint32Array(1))[0], started: true };
+  await persist();
+  show('title', false);
+  await fade(false);
+  loadWorld(0);
+  await fade(true);
+  await story(['地球から、緑が消えて久しい。\n残ったヒトたちは、動く力もなくしてしまった。', 'あなたは科学者。\n長い研究のすえに、一台のカメラを完成させた。', '写した生き物や植物を、\nそのまま地球へ転送できる特殊なカメラだ。', '星々をめぐり、命を写して送り届けよう。\n\nもう一度、セカイヲユタカニ。']);
+  busy = false;
+  play();
+}
+$('new').onclick = () => save?.started || oldSave ? show('confirm') : newGame();
+$('confirm-no').onclick = () => show('confirm', false);
+$('confirm-yes').onclick = newGame;
+$('continue').onclick = play;
+
+// ---- 毎フレーム ----
+// 縦長の画面では、横が狭くなりすぎないように画角を広げる
+const fovOf = aim => Math.max(aim ? 46 : 72, Math.atan(Math.tan((aim ? 36 : 56) * Math.PI / 360) / camera.aspect) * 360 / Math.PI);
+function setQuality(n) {
+  quality = n;
+  const q = QUALITY[n];
+  VIEW.r = q.r; VIEW.shadow = q.shadow;
+  if (world) { world.setShadow(); world.life.plantAt = null; }
+  resize();
+}
+// スマホで動きが重いときは、画質を1段下げる
+let watched = 0, frames = 0;
+function watchSpeed(real) {
+  if (!touch || mode !== 'play' || real > .5) { watched = frames = 0; return; }
+  watched += real; frames++;
+  if (watched < 4) return;
+  if (frames / watched < 26 && quality < QUALITY.length - 1) setQuality(quality + 1);
+  watched = frames = 0;
+}
+function resize() {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY[quality].dpr));
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = fovOf(aiming());
+  camera.updateProjectionMatrix();
+  const tall = Math.tan(fovOf(false) * Math.PI / 360);
+  hand.fit(tall * camera.aspect, tall);
+  const h = Math.min(innerHeight * .68, innerWidth * .9 * .75);
+  frame = { w: h * 4 / 3, h };
+  $('frame').style.width = `${frame.w}px`; $('frame').style.height = `${h}px`;
+}
+addEventListener('resize', resize);
+
+// 動きに合わせた音。前のフレームとの違いを見て鳴らす
+let callTimer = 3;
+function listen(dt, aim) {
+  const p = player, now = { ground: p.ground, wet: p.wet, vy: p.vy, flips: p.flips, step: Math.floor(p.step / 2.1), swim: p.wet ? Math.floor(performance.now() / 700) : 0, aim };
+  const old = heard;
+  heard = now;
+  if (!old) return;
+  if (now.wet && !old.wet && old.vy < -2) sound.fx('splash');
+  if (now.wet && old.wet && now.swim !== old.swim && Math.hypot(p.vx, p.vz) > 1) sound.fx('swim');
+  if (now.ground && !old.ground && old.vy < -5) sound.fx('land', -old.vy);
+  if (!now.ground && old.ground && now.vy > 5) sound.fx('jump');
+  if (now.flips > old.flips) { sound.fx('jump2'); world.particles.burst(14, { x: p.x, y: p.y + .1, z: p.z }, 2.6, { life: .45, size: .12, drag: 3, color: hsl(180, .3, .92) }); }
+  if (now.ground && now.step !== old.step) sound.fx('step', world.info.biome, Math.hypot(p.vx, p.vz) > 6);
+  if (aim && !old.aim) sound.fx('aim');
+  if (inCave && Math.random() < dt * .35) sound.fx('drip');
+  if ((callTimer -= dt) < 0) {
+    callTimer = 1.6 + Math.random() * 3;
+    const near = world.life.animals.filter(a => !a.dead && !a.human && a.cave === inCave && (a.def.zone === 'water') === wasUnder).map(a => ({ a, dx: wrapDelta(a.x - p.x), dz: wrapDelta(a.z - p.z) })).map(o => ({ ...o, d: Math.hypot(o.dx, o.dz) })).filter(o => o.d < 26);
+    if (near.length) {
+      const o = near[Math.floor(Math.random() * near.length)];
+      sound.fx('call', o.a.def, (1 - o.d / 28) ** 1.3, (o.dx * Math.cos(p.yaw) - o.dz * Math.sin(p.yaw)) / Math.max(1, o.d) * .8);
+    }
+  }
+}
+
+let clockText = '', heldText = '', wasUnder = false, inCave = false;
+function drawClock() {
+  const T = save.clock, day = T < HALF_DAY, left = Math.ceil((HALF_DAY - T % HALF_DAY) / 60);
+  const text = `${!day ? '夜' : T < 50 ? '朝' : T > HALF_DAY - 50 ? '夕方' : '昼'}　${day ? '夜' : '朝'}まで約${left}分`;
+  if (text !== clockText) $('clock').textContent = clockText = text;
+  const shown = hintPoints().length ? hintLeft() : 0, note = !save.current ? '' : shown > 0 ? `地図の印 あと ${clockOf(shown)}` : hintWait() > 0 ? `花火の準備 あと ${clockOf(hintWait())}` : touch ? 'ヒント花火が使える' : 'H　ヒント花火が使える';
+  if (note !== hintNote) { $('hint').textContent = hintNote = note; $('hint').className = shown > 0 ? shown <= 10 ? 'last' : 'on' : ''; }
+  const h = `${HELD[holding()]}${save.current ? '　ニク ' + save.items.meat + '　ヤクソウ ' + save.items.herb : ''}`;
+  if (h !== heldText) $('held').textContent = heldText = h;
+}
+
+// 噴射の煙と、着陸の土ぼこり
+function smoke(r, lift, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.283, near = lift < 14, v = near ? 5 + Math.random() * 7 : .6, g = .55 + Math.random() * .4;
+    world.particles.emit({ x: r.x, y: near ? r.y + .4 : r.y + lift - 2, z: r.z, vx: Math.cos(a) * v, vy: near ? .6 + Math.random() * 1.6 : -9, vz: Math.sin(a) * v, life: 1.4 + Math.random() * 1.2, size: .4, grow: 1, drag: 1.5, color: Math.random() < .16 ? hsl(30, 1, .6) : new THREE.Color(g, g * .97, g * .93) });
+  }
+}
+function dust(r, i) {
+  const a = i * 2.4, v = 6 + Math.random() * 7;
+  world.particles.emit({ x: r.x, y: r.y + .3, z: r.z, vx: Math.cos(a) * v, vy: 1 + Math.random() * 3, vz: Math.sin(a) * v, life: 1.2 + Math.random(), size: .35, grow: .9, drag: 2.4, color: hsl(35, .15, .5 + Math.random() * .3) });
+}
+
+let last = performance.now(), spin = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  const real = Math.max(0, (now - last) / 1000), dt = Math.min(.05, real);
+  last = now;
+  if (!world) return;
+  if (mode === 'play') { save.clock = (save.clock + Math.min(1, real)) % (HALF_DAY * 2); save.play += Math.min(1, real); countHint(); } // 探索している間だけ時間が進む
+  strikeWait -= dt;
+  if (hpTimer > 0 && (hpTimer -= dt) <= 0) $('hp').textContent = '';
+  world.clock = save.clock;
+  const r = world.terrain.rocket, aim = aiming();
+  if (mode === 'cut' && cut) {
+    const c = cut, k = Math.min(1, (c.t += dt) / c.len), go = Math.max(0, c.t - 1.5);
+    world.rocketLift = c.up ? go ** 2.6 * 2.4 : (1 - k) ** 2 * 90;
+    const flame = world.rocket.userData.flame, lift = world.rocketLift, burn = c.up ? c.t > .1 : k > .2 && k < .985;
+    flame.visible = burn;
+    flame.scale.set(1.1 + Math.random() * .5, (c.up && go ? 2.4 : 1.5) + Math.random() * .8, 1.1 + Math.random() * .5);
+    if (burn && (c.up || lift < 14)) smoke(r, lift, c.up ? go > 0 ? 7 : 3 : 5);
+    if (!c.up && !c.hit && k > .975) { c.hit = true; for (let i = 0; i < 70; i++) dust(r, i); }
+    const ly = r.y + 4 + lift, shake = Math.max(0, 1 - lift / 90) * (c.up ? go ? .5 : .16 : burn ? .3 : 0);
+    watchRocket(15.5, 2.6);
+    camera.position.x += (Math.random() - .5) * shake * .3; camera.position.y += (Math.random() - .5) * shake * .3;
+    camera.lookAt(r.x + (Math.random() - .5) * shake, ly + (Math.random() - .5) * shake, r.z);
+    world.update(dt, camera.position.x, camera.position.y, camera.position.z);
+    if (k >= 1) { cut = null; flame.visible = false; if (!c.up) world.rocketLift = 0; c.done(); }
+  } else if (mode === 'fire') {
+    fireworkFrame(dt);
+  } else if (mode === 'title' || mode === 'story') {
+    spin += dt * .05;
+    camera.position.set(r.x + Math.sin(spin + .7) * 17, r.y + 5, r.z + Math.cos(spin + .7) * 17);
+    camera.position.y = Math.max(camera.position.y, world.terrain.height(camera.position.x, camera.position.z) + 2);
+    camera.lookAt(r.x, r.y + 5.5, r.z);
+    world.update(dt, camera.position.x, camera.position.y, camera.position.z);
+  } else {
+    if (mode === 'play') {
+      const on = (...k) => k.some(c => keys.has(c)) ? 1 : 0;
+      player.update(dt, { f: on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') + fingers.f, s: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + fingers.s, jump: keys.has('Space') || fingers.jump, run: on('ShiftLeft', 'ShiftRight') || fingers.run }, aim);
+      listen(dt, aim);
+      if (card && (cardLeft -= dt) <= 0) closeCard();
+      if ((saveTimer += dt) > SAVE_EVERY) autosave();
+    }
+    camera.position.set(player.x, player.y + EYE + Math.sin(player.step * 2.2) * .035, player.z);
+    camera.rotation.set(player.pitch, player.yaw, 0);
+    inCave = world.terrain.inCave(player.x, player.y + EYE, player.z);
+    world.update(mode === 'play' ? dt : 0, player.x, player.y + EYE, player.z, { y: player.y, yaw: player.yaw, aim, fast: Math.hypot(player.vx, player.vz) > 6 || strikeWait > 0, cave: inCave });
+    map.draw(dt, player, { hints: hintPoints(), flags: flagsHere(), cave: inCave });
+    hand.update(dt, holding(), player.step, aim);
+    const dx = wrapDelta(r.x - player.x), dz = wrapDelta(r.z - player.z);
+    $('home').firstElementChild.style.transform = `rotate(${Math.atan2(dx, -dz) + player.yaw}rad)`;
+    $('home').lastElementChild.textContent = `ロケット ${Math.round(Math.hypot(dx, dz))}m`;
+    drawClock();
+    const near = nearRocket(), flag = !near && flagNear();
+    show('prompt', !!(near || flag) && !aim);
+    const say = near ? 'ロケットに乗る' : flag ? '旗を抜く' : promptText;
+    if (say !== promptText) $('prompt').innerHTML = `${touch ? '' : `<kbd>${near ? 'E' : 'T'}</kbd>`}${promptText = say}`;
+  }
+  if (['title', 'story', 'cut', 'fire'].includes(mode)) hand.root.visible = false;
+  const fov = fovOf(aim);
+  if (Math.abs(camera.fov - fov) > .05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 12); camera.updateProjectionMatrix(); }
+  camera.updateMatrixWorld();
+  const under = !['title', 'story', 'cut', 'fire'].includes(mode) && world.terrain.wet(camera.position.x, camera.position.y + .18, camera.position.z);
+  if (under !== wasUnder) { wasUnder = under; sound.dive(under); }
+  show('finder', aim); show('dot', !aim);
+  drawPad();
+  watchSpeed(real);
+  if (aim) drawMarks(dt);
+  renderer.render(world.scene, camera);
+}
+
+if (matchMedia('(hover: none) and (pointer: coarse)').matches) setTouch(true);
+resize();
+await store.openStore();
+try {
+  save = await store.loadSave();
+  if (save && save.version !== VERSION) { oldSave = !!save.started; save = null; } // 前の版の星は作り直せない
+  if (save) for (const f of await store.loadFinds()) finds.set(f.id, f);
+  // 深い水の種がサメかイルカに決まる前に撮影した星は、図鑑と食いちがわないよう元の種のままにする
+  if (save && !save.keepSea) save.keepSea = Array.from({ length: save.visited }, (_, k) => k + 1).filter(p => finds.has(`${p}:8`));
+} catch { save = null; }
+save ??= { ...blank(), clock: 120 };
+loadWorld(save.current);
+toTitle();
+requestAnimationFrame(loop);
+fade(true);
+if (new URLSearchParams(location.search).has('debug')) window.game = { get world() { return world; }, get player() { return player; }, get save() { return save; }, get mode() { return mode; }, get finds() { return finds; }, inFrame, camera, sound, map, hand, renderer, strike, fingers, setQuality, get quality() { return quality; } };

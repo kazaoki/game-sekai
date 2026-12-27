@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
+<title>セカイヲユタカニ（仮）</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud" hidden>
+  <div id="status">
+    <strong id="planet"></strong>
+    <div id="meter"><i></i><b></b></div>
+    <span id="count"></span>
+  </div>
+  <div id="side">
+    <canvas id="map" data-act="map" width="400" height="400"></canvas>
+    <div id="home"><i>▲</i><span></span></div>
+    <span id="clock"></span>
+    <span id="hint"></span>
+  </div>
+  <div id="hp"></div>
+  <div id="dot"></div>
+  <div id="prompt" data-act="prompt" hidden></div>
+  <p id="held"></p>
+  <p id="keys"><kbd>右クリック</kbd>カメラ <kbd>Q</kbd>持ち替え <kbd>H</kbd>ヒント花火 <kbd>T</kbd>旗 <kbd>N</kbd>地図の広さ <kbd>Tab</kbd>図鑑 <kbd>I</kbd>持ち物 <kbd>R</kbd>ロケットに戻る <kbd>Esc</kbd>操作一覧</p>
+  <p id="saved">自動保存しました</p>
+</div>
+
+<div id="finder" hidden>
+  <div id="frame"><u></u><u></u><u></u><u></u><span class="pc">左クリックで撮影</span></div>
+  <div id="marks"></div>
+</div>
+<div id="pad" hidden>
+  <div id="stick"><i></i></div>
+  <div id="tools"><button data-act="book">図鑑</button><button data-act="bag">持ち物</button><button data-act="fire">花火</button><button data-act="flag">旗</button><button data-act="pause">休む</button></div>
+  <div id="acts"><button id="b-sub" data-act="sub" data-now></button><button id="b-jump" data-act="jump" data-now></button><button id="b-act" data-act="act" data-now></button></div>
+</div>
+<article id="card" data-act="book" hidden></article>
+<div id="flash"></div>
+<div id="toasts" aria-live="polite"></div>
+<div id="fade"></div>
+
+<section id="title" class="screen">
+  <h1>セカイヲユタカニ<small>（仮）</small></h1>
+  <p>命を転送できるカメラを手に、星々をめぐって地球をよみがえらせよう。</p>
+  <div class="menu">
+    <button id="continue" hidden>つづきから</button>
+    <button id="new">はじめから</button>
+    <a class="button" href="manual.html" target="_blank">あそびかた</a>
+    <button class="full finger" hidden>全画面</button>
+  </div>
+  <p id="note" hidden>星を広く作り直したため、前の版のセーブは続きから遊べません。「はじめから」でどうぞ。</p>
+  <div id="confirm" hidden>
+    <p>今の図鑑と写真はすべて消えます。はじめからにしますか？</p>
+    <button id="confirm-no">やめる</button>
+    <button id="confirm-yes" class="danger">消してはじめる</button>
+  </div>
+</section>
+
+<section id="story" class="screen" hidden><p></p><small class="pc">クリックで次へ</small><small class="finger">タップで次へ</small></section>
+
+<section id="pause" class="screen" hidden>
+  <h2>ひとやすみ</h2>
+  <div class="menu"><button id="resume">探検にもどる</button><a class="button" href="manual.html" target="_blank">あそびかた</a><button id="back" class="finger">ロケットのそばに戻る</button><button class="full finger" hidden>全画面</button><button id="to-title">タイトルへ</button></div>
+  <div id="sound">
+    <label for="vol-bgm">BGM</label><input id="vol-bgm" type="range" min="0" max="100">
+    <label for="vol-sfx">効果音</label><input id="vol-sfx" type="range" min="0" max="100">
+    <button id="mute">音を消す</button>
+  </div>
+  <dl class="finger">
+    <dt>左側をなぞる</dt><dd>歩く（大きく倒すと走る）</dd><dt>右側をなぞる</dt><dd>見回す</dd><dt>ジャンプ</dt><dd>空中でもう一度押すと2段ジャンプ</dd><dt>構える → 撮影</dt><dd>カメラで撮る</dd><dt>持ち替え</dt><dd>カメラと武器を持ち替える</dd>
+    <dt>水中で下を向いて進む</dt><dd>潜る（「浮かぶ」で水面へ）</dd><dt>地図にふれる</dt><dd>地図の広さを変える</dd>
+  </dl>
+  <dl class="pc">
+    <dt>WASD / マウス</dt><dd>移動 / 見回す</dd><dt>Space</dt><dd>ジャンプ（空中でもう一度で2段）・水面へ上がる</dd><dt>Shift</dt><dd>走る</dd><dt>水中で下を向いて W</dt><dd>潜る</dd>
+    <dt>右クリック長押し / F</dt><dd>カメラを構える（左クリックで撮影）</dd><dt>Q</dt><dd>カメラと武器を持ち替える（左クリックで攻撃）</dd><dt>H</dt><dd>ヒント花火</dd><dt>T</dt><dd>旗を立てる / 抜く</dd>
+    <dt>N</dt><dd>地図の広さを変える</dd><dt>Tab</dt><dd>図鑑</dd><dt>I</dt><dd>持ち物</dd><dt>E</dt><dd>ロケットに乗る</dd><dt>R</dt><dd>ロケットのそばに戻る</dd><dt>M</dt><dd>音を消す / 出す</dd>
+  </dl>
+</section>
+
+<section id="travel" class="screen" hidden>
+  <h2>行き先を選ぶ</h2>
+  <ul id="places"></ul>
+  <button id="travel-close">やめる</button>
+</section>
+
+<section id="bag" class="screen" hidden>
+  <h2>持ち物</h2>
+  <ul id="items"></ul>
+  <button id="bag-close">とじる</button>
+</section>
+
+<section id="book" hidden>
+  <div id="pages">
+    <header><h2>図鑑</h2><nav id="tabs"></nav><button id="book-close">とじる</button></header>
+    <div id="grid"></div>
+    <article id="detail"></article>
+  </div>
+</section>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

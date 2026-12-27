@@ -1,0 +1,67 @@
+services:
+  httpd:
+    image: 'kazaoki/lampy-httpd:latest'
+    container_name: lampy-hoshimeguri_httpd
+    cap_add:
+      - NET_ADMIN
+    labels:
+      - jp.kazaoki.lampy.project=lampy-hoshimeguri
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - './:/lampy'
+      - '../:/WORKING'
+      - type: tmpfs
+        target: /WORKING/.git
+      - type: tmpfs
+        target: /WORKING/.lampy
+      - '../html:/var/www/html'
+    environment:
+      LAMPY_MODE: default
+      MARIADB_TLS_DISABLE_PEER_VERIFICATION: '1'
+      LOG_LEVEL: warn
+      START_MAILDEV: ''
+      START_ADMINER: ''
+      ENABLE_SSI: ''
+      RUN_ON_HTML: ''
+      PROXY_TIMEOUT: ''
+      BLOCK_OUTBOUND_PORTS: '25,465,587,2525'
+      MIRROR_FTP_HOST: '${MIRROR_FTP_HOST:-}'
+      MIRROR_FTP_USER: '${MIRROR_FTP_USER:-}'
+      MIRROR_FTP_PASS: '${MIRROR_FTP_PASS:-}'
+    entrypoint: >-
+      sh -c "sh /lampy/containers/httpd/lampy-init.sh && exec
+      /usr/local/bin/httpd-foreground"
+  php:
+    image: 'kazaoki/php:8.3.38-fpm-alpine'
+    container_name: lampy-hoshimeguri_php
+    cap_add:
+      - NET_ADMIN
+    labels:
+      - jp.kazaoki.lampy.project=lampy-hoshimeguri
+    volumes:
+      - './:/lampy'
+      - '../:/WORKING'
+      - type: tmpfs
+        target: /WORKING/.git
+      - type: tmpfs
+        target: /WORKING/.lampy
+      - '../html:/var/www/html'
+    entrypoint: >-
+      sh -c "sh /lampy/containers/php/lampy-init.sh && exec
+      docker-php-entrypoint php-fpm"
+    environment:
+      LAMPY_MODE: default
+      RUN_ON_HTML: ''
+      PM_MAX_CHILDREN: '20'
+      PM_START_SERVERS: '10'
+      PM_MIN_SPARE_SERVERS: '10'
+      PM_MAX_SPARE_SERVERS: '10'
+      START_DISPLAY_ERROR: ''
+      START_XDEBUG: ''
+      START_MAILDEV: ''
+      BLOCK_OUTBOUND_PORTS: '25,465,587,2525'
+networks:
+  default:
+    name: lampy-hoshimeguri-networks

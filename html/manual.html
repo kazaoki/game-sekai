@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>あそびかた｜セカイヲユタカニ（仮）</title>
+<link rel="icon" href="data:,">
+<style>
+:root { --ink: #16242b; --night: #0f1c26; --paper: #dbe4dc; --card: #eef3ec; --line: #a9b8ad; --signal: #ff7a3d; --leaf: #2f7a5c; --soft: #44584e; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.85 "Hiragino Maru Gothic ProN", "BIZ UDPGothic", "Yu Gothic UI", sans-serif; }
+img { display: block; width: 100%; height: auto; }
+h1, h2, h3, p, ul, ol, dl, figure { margin: 0; }
+a { color: var(--leaf); }
+a:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+
+header { position: relative; background: var(--night); color: #fff; }
+header img { height: min(68vh, 620px); object-fit: cover; }
+header div { position: absolute; inset: auto 0 0; padding: 90px max(24px, calc(50vw - 520px)) 36px; background: linear-gradient(transparent, #0f1c26e6); }
+h1 { font-size: clamp(32px, 6.4vw, 68px); line-height: 1.2; letter-spacing: .06em; }
+header p { font-size: 18px; }
+
+nav { position: sticky; top: 0; z-index: 1; background: var(--night); overflow-x: auto; }
+nav ul { display: flex; gap: 4px; max-width: 1080px; margin: auto; padding: 8px 16px; list-style: none; }
+nav a { display: block; padding: 4px 14px; border-radius: 6px; color: #eaf3ee; text-decoration: none; white-space: nowrap; font-size: 15px; }
+nav a:hover { background: #ffffff1f; }
+
+main { max-width: 1088px; margin: auto; padding: 0 24px 96px; }
+section { padding-top: 72px; }
+h2 { font-size: 32px; line-height: 1.4; margin-bottom: 14px; }
+h3 { font-size: 20px; margin-bottom: 4px; }
+section > p { max-width: 42em; }
+section > p + p { margin-top: .8em; }
+figure { background: #fff; padding: 8px 8px 0; border-radius: 4px; }
+figcaption { padding: 7px 4px 9px; font-size: 14px; line-height: 1.6; color: var(--soft); }
+.wide { margin-top: 26px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 24px; margin-top: 26px; }
+.row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 32px; align-items: center; margin-top: 36px; }
+.row p + p { margin-top: .7em; }
+ol.flow { margin-top: 20px; padding-left: 1.6em; max-width: 42em; }
+ol.flow li { padding-left: .3em; margin-bottom: .5em; }
+ol.flow li::marker { color: var(--leaf); font-weight: 700; }
+
+table { width: 100%; border-collapse: collapse; margin-top: 20px; background: var(--card); border-radius: 8px; overflow: hidden; }
+th, td { padding: 9px 18px; text-align: left; vertical-align: top; border-bottom: 1px solid #c8d3c9; }
+tr:last-child > * { border-bottom: 0; }
+thead th { background: #cbd8ce; font-size: 14px; }
+tbody th { width: 34%; font-weight: 400; }
+.scroll { overflow-x: auto; }
+kbd { font: inherit; font-size: 14px; padding: 2px 10px; border-radius: 5px; background: var(--night); color: #fff; white-space: nowrap; }
+.dot, .dia { display: inline-block; width: 13px; height: 13px; border: 2px solid var(--night); margin-right: 8px; vertical-align: -1px; }
+.dot { border-radius: 50%; } .dia { transform: rotate(45deg) scale(.86); }
+.note { margin-top: 22px; padding: 14px 20px; background: var(--card); border-radius: 8px; max-width: 44em; }
+footer { padding: 28px 24px; text-align: center; background: var(--night); color: #cfdcd5; font-size: 14px; }
+footer a { color: #9fe3b8; }
+@media (max-width: 760px) { .row { grid-template-columns: 1fr; gap: 16px; } th, td { padding: 8px 12px; } tbody th { width: 40%; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<header>
+  <img src="manual/hero.jpg" alt="荒廃した地球に立つロケット">
+  <div>
+    <h1>セカイヲユタカニ（仮）</h1>
+    <p>あそびかた</p>
+  </div>
+</header>
+<nav aria-label="目次"><ul>
+  <li><a href="#story">ものがたり</a></li><li><a href="#controls">操作</a></li><li><a href="#phone">スマホ</a></li><li><a href="#screen">画面</a></li><li><a href="#photo">撮影</a></li><li><a href="#life">生き物と植物</a></li>
+  <li><a href="#places">洞窟と水の中</a></li><li><a href="#tools">花火と旗</a></li><li><a href="#weapon">武器</a></li><li><a href="#earth">地球</a></li><li><a href="#save">保存と困ったとき</a></li>
+</ul></nav>
+
+<main>
+<section id="story">
+  <h2>ものがたりと目的</h2>
+  <p>地球から緑が消えて久しい。残ったヒトたちは色あせ、やせ細り、動く力もなくしてしまった。</p>
+  <p>あなたは科学者。写した生き物や植物を地球へ転送できる、特殊なカメラを完成させた。ロケットで星々をめぐり、命を送り届けて、地球をもう一度ゆたかにしよう。</p>
+  <ol class="flow">
+    <li>地球で、ロケットに近づいて <kbd>E</kbd>（スマホでは「ロケットに乗る」）を押し、「まだ見ぬ星へ」を選ぶ。</li>
+    <li>星を歩きまわり、生き物と植物をカメラで撮る。撮ったものは図鑑にのり、地球へ転送される。</li>
+    <li>1つの星にいるのは16種。<strong>13種</strong>を撮ると、次の星へ行けるようになる。</li>
+    <li>星を1つ達成するごとに地球がよみがえる。<strong>5つ</strong>達成するとエンディング。その後も旅は続けられる。</li>
+  </ol>
+  <p class="note">主人公を襲う敵はいない。時間の制限も、水中の息の制限もないので、好きなペースで探検できる。</p>
+</section>
+
+<section id="controls">
+  <h2>操作</h2>
+  <p>PCではキーボードとマウスで遊ぶ。遊んでいる途中でも、<kbd>Esc</kbd> で操作の一覧を見られる。スマホの操作は<a href="#phone">次の章</a>へ。</p>
+  <div class="scroll"><table>
+    <thead><tr><th>キー</th><th>できること</th></tr></thead>
+    <tbody>
+      <tr><th><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></th><td>移動（矢印キーでもよい）</td></tr>
+      <tr><th>マウス</th><td>見回す</td></tr>
+      <tr><th><kbd>Shift</kbd></th><td>押しているあいだ走る</td></tr>
+      <tr><th><kbd>Space</kbd></th><td>ジャンプ。<strong>空中でもう一度押すと2段ジャンプ</strong>。水中では水面へ上がる</td></tr>
+      <tr><th>右クリックを押し続ける / <kbd>F</kbd></th><td>カメラを構える</td></tr>
+      <tr><th>左クリック</th><td>構えているときは撮影。武器を持っているときは攻撃</td></tr>
+      <tr><th><kbd>Q</kbd></th><td>カメラと武器を持ち替える</td></tr>
+      <tr><th><kbd>H</kbd></th><td>ヒント花火を打ち上げる</td></tr>
+      <tr><th><kbd>T</kbd></th><td>旗を立てる。旗のそばで押すと抜く</td></tr>
+      <tr><th><kbd>N</kbd></th><td>ミニマップに映る広さを切り替える</td></tr>
+      <tr><th><kbd>Tab</kbd> / <kbd>I</kbd></th><td>図鑑 / 持ち物</td></tr>
+      <tr><th><kbd>E</kbd></th><td>ロケットに乗る（近くにいるとき）</td></tr>
+      <tr><th><kbd>R</kbd></th><td>ロケットのそばに戻る。道に迷ったときに</td></tr>
+      <tr><th><kbd>M</kbd> / <kbd>Esc</kbd></th><td>音を消す・出す / ひとやすみ（音量もここで変えられる）</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="phone">
+  <h2>スマホで遊ぶ</h2>
+  <p>スマホやタブレットでは、画面に触れると指で遊ぶためのボタンが出る。横向きでも縦向きでも遊べる。横向きのほうがまわりを広く見渡せる。</p>
+  <figure class="wide"><img src="manual/phone.jpg" alt="スマホの画面。左下に移動用の丸、右下に構える・ジャンプ・持ち替えのボタン、左上に図鑑などのボタンがある"><figcaption>スマホを横向きにしたときの画面</figcaption></figure>
+  <div class="scroll"><table>
+    <thead><tr><th>指の動き</th><th>できること</th></tr></thead>
+    <tbody>
+      <tr><th>画面の左側をなぞる</th><td>歩く。大きく倒すと走る</td></tr>
+      <tr><th>画面の右側をなぞる</th><td>見回す</td></tr>
+      <tr><th>ジャンプ</th><td>空中でもう一度押すと2段ジャンプ。水中では「浮かぶ」に変わる</td></tr>
+      <tr><th>構える</th><td>カメラを構える。ボタンが「撮影」に変わるので、もう一度押して撮る。「やめる」で戻る</td></tr>
+      <tr><th>持ち替え</th><td>カメラと武器を持ち替える。武器のときは「攻撃」ボタンになる</td></tr>
+      <tr><th>図鑑・持ち物・花火・旗</th><td>左上のボタンから使う</td></tr>
+      <tr><th>休む</th><td>音量を変える、ロケットのそばに戻る、全画面にする、タイトルへ戻る（iPhone には「全画面」が出ない）</td></tr>
+      <tr><th>ミニマップにふれる</th><td>映る広さを切り替える</td></tr>
+      <tr><th>「ロケットに乗る」「旗を抜く」</th><td>近づくと画面に出る。押すとその行動をする</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">この後の説明ではPCのキーで書いているところも、スマホでは同じ名前のボタンで遊べる。動きが重いときは、画質が自動で下がる。</p>
+</section>
+
+<section id="screen">
+  <h2>画面の見かた</h2>
+  <figure class="wide"><img src="manual/screen.jpg" alt="探索中の画面。左上に星の名前と図鑑の進み具合、右上にミニマップがある"><figcaption>探索中の画面</figcaption></figure>
+  <div class="scroll"><table>
+    <tbody>
+      <tr><th>左上</th><td>今いる星の名前と、図鑑の進み具合。オレンジの線をこえると次の星へ行ける</td></tr>
+      <tr><th>右上</th><td>ミニマップ。上が北で、オレンジの矢じりが自分。白い三角がロケット、黒いアーチが洞窟の入口</td></tr>
+      <tr><th>ミニマップの下</th><td>ロケットの方向と距離、昼夜の残り時間、ヒント花火の状態</td></tr>
+      <tr><th>右下</th><td>手に持っているものと、集めたアイテムの数</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">星はまるくつながっていて、まっすぐ歩き続けると元の場所に戻ってくる。昼と夜は5分ごとに入れ替わる。</p>
+</section>
+
+<section id="photo">
+  <h2>撮影と図鑑</h2>
+  <div class="row">
+    <figure><img src="manual/finder.jpg" alt="カメラを構えた画面。枠の中の生き物に札が付いている"><figcaption>まだ撮っていない種には、オレンジの「？？？」が付く</figcaption></figure>
+    <div><h3>札が出たらシャッターチャンス</h3><p>カメラを構え、枠の中の生き物や植物に札が出たら左クリック。何種か一緒に写っていれば、まとめて登録される。</p><p>届く距離はおよそ20ブロック。水の中では11ブロックまで近づこう。</p><p>転送されるのは写し取った命の情報なので、撮った相手は星にそのまま残る。</p></div>
+  </div>
+  <div class="row">
+    <figure><img src="manual/book.jpg" alt="図鑑の画面。撮った写真が並び、右に説明がある"><figcaption>図鑑（<kbd>Tab</kbd>）</figcaption></figure>
+    <div><h3>見つからないときは図鑑へ</h3><p>まだ撮っていない種を選ぶと、影絵とヒントが見られる。「洞窟の中」「高い場所」など、探す場所の手がかりになる。</p><p>撮った種をもう一度、真ん中に写して撮ると、写真を差し替えられる。</p></div>
+  </div>
+</section>
+
+<section id="life">
+  <h2>生き物と植物</h2>
+  <p>体つきは生き物が50種類以上、植物が30種類以上。色や模様は星ごとに違い、同じ種でも1匹ずつ大きさや色が少しずつ違う。</p>
+  <div class="scroll"><table>
+    <thead><tr><th>レア度</th><th>1つの星の種類</th><th>出会いかた</th></tr></thead>
+    <tbody>
+      <tr><th>ふつう</th><td>8種</td><td>あちこちにいる</td></tr>
+      <tr><th>めずらしい</th><td>5種</td><td>数が少ない。洞窟の生き物もここに入る</td></tr>
+      <tr><th>まぼろし</th><td>3種</td><td>高い場所、深い水の底、低い土地のどこかに、ほんの少しだけ</td></tr>
+    </tbody>
+  </table></div>
+  <h3 style="margin-top:34px">生き物には性格がある</h3>
+  <div class="row" style="margin-top:14px">
+    <figure><img src="manual/friend.jpg" alt="ハートを浮かべてついてくる生き物"><figcaption>なつくと、頭の上にハートが浮かぶ</figcaption></figure>
+    <div>
+      <p><strong>人なつこい</strong>：近づくとなついて、うしろをついてくる。カメラを構えると、追いかけるのをやめてその場で待っていてくれる。一度に4匹まで。</p>
+      <p><strong>おくびょう</strong>：近づくと逃げだす。走って近づくと早く気づかれ、カメラを構えてゆっくり進むと気づかれにくい。しばらく逃げると疲れて止まる。</p>
+      <p><strong>のんびり</strong>：気ままに歩きまわる。人に気づくと、ちらりとこちらを見る。</p>
+      <p>横顔や後ろ姿も撮りやすいように、カメラを構えている間はこちらを気にせず過ごしてくれる。</p>
+    </div>
+  </div>
+</section>
+
+<section id="places">
+  <h2>洞窟と水の中</h2>
+  <div class="pair">
+    <figure><img src="manual/cave.jpg" alt="明かりに照らされた洞窟。光る結晶が見える"><figcaption>洞窟では、自動で手元の明かりがつく</figcaption></figure>
+    <figure><img src="manual/water.jpg" alt="深い水の中を泳ぐイルカのような生き物"><figcaption>いちばん深いところには大物がいる</figcaption></figure>
+  </div>
+  <div class="pair">
+    <div><h3>洞窟</h3><p>1つの星に6つほどある。入口はミニマップの黒いアーチが目印。下り坂を進むと、広間が通路でつながっている。中に入るとミニマップが洞窟の地図に変わる。ここでしか見つからない生き物と植物が1種ずついる。</p></div>
+    <div><h3>水の中</h3><p>どの星にも潜れる水辺がある。いちばん深いところには、サメかイルカの仲間が必ずすんでいる。下を向いて <kbd>W</kbd> で潜り、<kbd>Space</kbd> で浮かび上がる。岸に上がるときは、岸に向かって進みながら <kbd>Space</kbd>。</p></div>
+  </div>
+</section>
+
+<section id="tools">
+  <h2>ヒント花火と旗</h2>
+  <div class="row">
+    <figure><img src="manual/firework.jpg" alt="ロケットから打ち上がった花火"><figcaption>花火はどこにいても打ち上げられる</figcaption></figure>
+    <div><h3>ヒント花火　<kbd>H</kbd></h3><p>まだ撮っていない種の居場所が、ミニマップに印で出る。1種につき、いちばん近くにいる1つだけ。位置はだいたいで、相手は動いていることもある。</p><p>印が見えるのは<strong>3分間</strong>。残り10秒になるとカウントダウンの音が鳴る。次に打てるのは、打ってから<strong>10分後</strong>。</p></div>
+  </div>
+  <div class="row">
+    <figure><img src="manual/map.jpg" alt="印が付いたミニマップ"><figcaption>花火を打った後のミニマップ</figcaption></figure>
+    <div><h3>印の見分けかた</h3>
+      <p><span class="dot" style="background:#ff9b52"></span>陸の生き物<br><span class="dot" style="background:#ffe066"></span>空の生き物<br><span class="dot" style="background:#5cc8ff"></span>水の生き物<br><span class="dot" style="background:#d79bff"></span>洞窟の生き物<br><span class="dia" style="background:#7be08a"></span>植物（水辺をふくむ）<br><span class="dia" style="background:#d79bff"></span>洞窟の植物</p></div>
+  </div>
+  <div class="row">
+    <figure><img src="manual/flag.jpg" alt="地面に立てた旗"><figcaption>旗はミニマップにも映る</figcaption></figure>
+    <div><h3>旗　<kbd>T</kbd></h3><p>目の前に旗を立てる。洞窟の入口や、まぼろしの種を見かけた場所の目印に。旗のそばでもう一度 <kbd>T</kbd> を押すと抜ける。1つの星に10本まで立てられ、星を離れても残る。</p></div>
+  </div>
+</section>
+
+<section id="weapon">
+  <h2>武器とアイテム</h2>
+  <div class="row">
+    <figure><img src="manual/sword.jpg" alt="剣を手に持った画面"><figcaption>地上では剣、水中ではヤリに自動で切り替わる</figcaption></figure>
+    <div><p><kbd>Q</kbd> で武器に持ち替え、左クリックで攻撃する。めずらしい種や体の大きな種ほど、倒すまでに何度も当てる必要がある。</p><p>生き物を倒すと<strong>ニク</strong>、植物を刈ると<strong>ヤクソウ</strong>が手に入る。いまのところ使い道はなく、持ち物（<kbd>I</kbd>）にためておける。</p><p>倒した種は図鑑にのらない。攻撃された生き物は、こちらを見ると逃げるようになる。倒しても10分ほどたつと、離れた場所にまた現れる。</p><p>地球では武器を持てない。</p></div>
+  </div>
+</section>
+
+<section id="earth">
+  <h2>よみがえる地球</h2>
+  <p>星を達成したら、ときどき地球に帰ってみよう。緑と水が戻り、送った生き物が歩きまわり、ヒトも増えて、色も元気も取り戻していく。</p>
+  <div class="row">
+    <figure><img src="manual/card.jpg" alt="地球で生き物を撮った画面。左に名前、ふるさとの星、性格などのカードが出ている"><figcaption>地球で撮ると、詳しい情報が出る</figcaption></figure>
+    <div><h3>どの星から来たかを調べる</h3><p>地球でカメラを構えると、生き物や植物の名前と、ふるさとの星の名前が札に出る。</p><p>そのまま撮ると、真ん中に写った種のふるさと、分類、レア度、性格、発見した日、説明がカードで見られる。カードが出ている間に <kbd>Tab</kbd>（スマホではカードをタップ）で、図鑑のそのページが開く。</p></div>
+  </div>
+  <div class="pair">
+    <figure><img src="manual/earth0.jpg" alt="荒廃した地球。やせたヒトがうずくまっている"><figcaption>旅立ちの日</figcaption></figure>
+    <figure><img src="manual/earth5.jpg" alt="緑が戻った地球。色とりどりの服のヒトが歩いている"><figcaption>5つの星を達成した後</figcaption></figure>
+  </div>
+</section>
+
+<section id="save">
+  <h2>保存と困ったとき</h2>
+  <p>進み具合は自動で保存される。撮影したとき、星を移ったとき、図鑑などを開いたときのほか、探索中も15秒ごとに今いる場所を記録する。次は「つづきから」で同じ場所から始められる。</p>
+  <div class="scroll"><table>
+    <tbody>
+      <tr><th>視点が動かない</th><td>画面を一度クリックする</td></tr>
+      <tr><th>道に迷った、出られない</th><td><kbd>R</kbd> でロケットのそばに戻れる</td></tr>
+      <tr><th>音が出ない</th><td>画面を一度クリックする。それでも出なければ <kbd>M</kbd> を押すか、<kbd>Esc</kbd> で音量を確かめる。スマホでは、本体の音量とマナーモードも確かめる</td></tr>
+      <tr><th>動きが重い</th><td>ブラウザの設定で「ハードウェア アクセラレーション」を有効にする</td></tr>
+      <tr><th>続きが消えた</th><td>記録はブラウザの中にある。別のブラウザやシークレットウィンドウでは読めず、閲覧データを消すと一緒に消える。PCとスマホの記録も別々になる。iPhone では、しばらく遊ばないと記録が消えることがある</td></tr>
+    </tbody>
+  </table></div>
+</section>
+</main>
+<footer><a href="./">ゲームへもどる</a></footer>
+</body>
+</html>

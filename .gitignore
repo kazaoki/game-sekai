@@ -1,0 +1,7 @@
+
+/**/vendor
+/**/node_modules
+/**/*.env
+
+# html/vendor は手置きの three.js（ゲーム本体が import している）のでコミット対象にする
+!/html/vendor
