@@ -290,7 +290,7 @@ function strike() {
 function openBag() {
   mode = 'bag'; release(); autosave(); sound.fx('open');
   const own = Object.keys(ITEMS).filter(id => save.items[id]);
-  $('items').innerHTML = `<li><img src="${portrait.picture('item:camera', cameraModel)}" alt=""><div><b>転送カメラ</b><p>写した生き物や植物の情報を読みとり、地球へ転送する。写された本人は、少しまぶしいだけ。</p></div></li>` +
+  $('items').innerHTML = `<li><img src="${portrait.picture('item:camera', cameraModel)}" alt=""><div><b>転送カメラ</b><p>写した生き物や植物の情報を読みとり、地球へ転送する。写した相手は光に包まれ、そのまま地球へ送られる。</p></div></li>` +
     own.map(id => `<li><img src="${iconOf(id)}" alt=""><div><b>${ITEMS[id].name}　× ${save.items[id]}</b><p>${ITEMS[id].text}</p></div></li>`).join('');
   show('bag');
 }
@@ -527,11 +527,6 @@ function openCard(def, photo, others) {
 }
 function closeCard() { card = null; show('card', false); }
 
-// 転送の光。本体は星に残る
-function beam(s) {
-  for (let i = 0; i < 34; i++) { const a = i * 2.4, r = s.radius * (.3 + (i % 5) * .16); world.particles.emit({ x: s.x + Math.cos(a) * r, y: s.y + s.height * (i % 7) / 7, z: s.z + Math.sin(a) * r, vy: 3 + (i % 4) * 2, life: .7 + (i % 5) * .18, size: .09, color: hsl(168, .9, i % 3 ? .6 : .85) }); }
-}
-
 async function shoot() {
   camera.updateMatrixWorld();
   const hits = [...inFrame().values()].sort((a, b) => a.dist - b.dist), planet = save.current;
@@ -569,15 +564,15 @@ async function shoot() {
   const before = cleared(planet), jobs = [];
   const fresh = hits.filter(m => !found(planet, m.def.i)).map(m => m.def.rarity);
   sound.fx(fresh.length ? 'found' : 'retake', Math.max(0, ...fresh));
-  if (fresh.length) sound.fx('send');
+  sound.fx('send');
   for (const m of hits) {
     const def = m.def, id = `${planet}:${def.i}`, old = finds.get(id);
     if (old && m !== star) continue; // 背景に写っただけでは差し替えない
     const photo = develop(m), rec = { id, planet, species: def.i, photo, at: old?.at || Date.now() };
     finds.set(id, rec);
     jobs.push(store.putFind(rec));
-    if (!old) { toast(def.name, `新発見！ ${RARITY[def.rarity]}　地球へ転送した`, photo); beam(m.at); }
-    else toast(def.name, '写真を差し替えた', photo);
+    toast(def.name, old ? '写真を差し替えた　地球へ転送した' : `新発見！ ${RARITY[def.rarity]}　地球へ転送した`, photo);
+    world.life.send(m.at); // 図鑑にのせた写真の相手は、その場から消える
   }
   updateHud();
   if (!before && cleared(planet)) {
