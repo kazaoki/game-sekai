@@ -15,7 +15,7 @@ const VERSION = 3;       // 生成方法を変えたら上げる
 const PHOTO_RANGE = 20, WATER_RANGE = 11; // 水中のものは近づかないと写らない
 const SAVE_EVERY = 15;   // 自動保存の間隔（秒）
 const HINT_TIME = 180, HINT_WAIT = 600; // ヒント花火の表示時間と、次に打てるまでの時間（秒）
-const FIRE_RISE = 1.4, FIRE_END = 5.2; // 花火が開くまでと、消えるまでの時間（秒）
+const FIRE_RISE = 1.4, FIRE_END = 6.2; // 花火が開くまでと、消えるまでの時間（秒）
 const MAX_FLAGS = 10, SPEAR = 4.4, SWORD = 3.5; // 旗の上限、武器の届く距離
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -322,19 +322,21 @@ function firework() {
 function fireworkFrame(dt) {
   const r = world.terrain.rocket, fx = world.particles, f = fire;
   f.t += dt;
-  const rise = Math.min(1, f.t / FIRE_RISE), high = 1 - (1 - rise) ** 1.6, at = { x: r.x, y: r.y + 8 + high * 25, z: r.z };
+  const rise = Math.min(1, f.t / FIRE_RISE), high = 1 - (1 - rise) ** 1.6, at = { x: r.x, y: r.y + 8 + high * 34, z: r.z };
   if (rise < 1) for (let i = 0; i < 4; i++) fx.emit({ ...at, vx: Math.random() - .5, vy: -3, vz: Math.random() - .5, life: .7, size: .26, color: hsl(46, 1, .65).multiplyScalar(1.3) });
   else if (!f.lit) {
     f.lit = true;
-    const spark = (life, size) => i => ({ life: life + Math.random() * 1.1, size, grav: 2.6, drag: 1.35, color: hsl(44 + (i % 3) * 5, 1, i % 5 ? .58 : .82).multiplyScalar(1.3) });
-    fx.burst(620, at, 28, spark(2.2, .42));
-    fx.burst(240, at, 11, spark(1.8, .34));
+    // 空いっぱいに広がる大きな輪、中をうめる火花、ゆっくりしだれ落ちる芯
+    const spark = (life, size, grav, drag) => i => ({ life: life + Math.random() * 1.3, size: size * (.7 + Math.random() * .6), grav, drag, color: hsl(44 + (i % 3) * 5, 1, i % 5 ? .58 : .82).multiplyScalar(1.3) });
+    fx.burst(560, at, 66, spark(2.9, 1, 2.2, 1));
+    fx.burst(480, at, 40, spark(2.6, .8, 2.6, 1.1));
+    fx.burst(300, at, 16, spark(2.2, .55, 3, 1.2));
   }
   // 上がっている間はほのかに、開いた瞬間にいちばん明るく、消えるまでゆらめきながら照らす
   const gone = Math.max(0, (f.t - FIRE_RISE) / (FIRE_END - FIRE_RISE));
   world.flare = { ...at, power: f.lit ? Math.max(0, 1 - gone ** 1.8) * (.95 + Math.sin(f.t * 13) * .05) : .12 + rise * .18 };
-  watchRocket(33, 4);
-  camera.lookAt(r.x, r.y + 7 + Math.min(1, f.t / 1.1) * 11, r.z);
+  watchRocket(40, 4);
+  camera.lookAt(r.x, r.y + 7 + Math.min(1, f.t / 1.1) * 17, r.z);
   world.update(dt, camera.position.x, camera.position.y, camera.position.z);
   if (f.t < FIRE_END) return;
   fire = world.flare = null;
