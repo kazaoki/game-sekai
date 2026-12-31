@@ -163,7 +163,7 @@ function release() {
 function pause() { mode = 'pause'; release(); show('pause'); drawSound(); sound.quiet(true); autosave(); }
 
 // ---- ロケット ----
-let cut = null, viewYaw = 0;
+let cut = null, viewYaw = 0, skipTrip = false; // skipTrip：この旅の残りの演出を飛ばす
 // ロケットのまわりで、いちばん見晴らしのよい方角を選ぶ
 function findView() {
   const r = world.terrain.rocket, high = (a, d) => world.terrain.height(r.x + Math.sin(a) * d, r.z + Math.cos(a) * d);
@@ -179,13 +179,25 @@ function flight(up) {
   show('hud', false);
   $('toasts').replaceChildren();
   sound.quiet(true);
-  sound.fx(up ? 'launch' : 'arrive');
-  return new Promise(done => { cut = { up, t: 0, len: up ? 5.6 : 4.3, done }; });
+  if (!skipTrip) sound.fx(up ? 'launch' : 'arrive');
+  show('skip', !skipTrip);
+  const len = up ? 5.6 : 4.3;
+  return new Promise(done => { cut = { up, t: skipTrip ? len : 0, len, done: () => { show('skip', false); done(); } }; });
 }
+// 離陸と着陸の演出を飛ばす。離陸で飛ばしたら、着陸も飛ばす
+function skipCut() {
+  if (mode !== 'cut' || skipTrip) return;
+  skipTrip = true;
+  if (cut) cut.t = cut.len;
+  sound.hush();
+  show('skip', false);
+}
+$('skip').onclick = skipCut;
 
 async function travel(index) {
   if (busy) return;
   busy = true;
+  skipTrip = false;
   show('travel', false);
   await flight(true);
   await fade(false);
@@ -612,6 +624,7 @@ addEventListener('keydown', e => {
   if (mode === 'bag' && ['KeyI', 'Escape', 'Tab'].includes(e.code)) { sound.fx('close'); return play(); }
   if (mode === 'give' && ['KeyE', 'Escape'].includes(e.code)) { sound.fx('close'); return play(); }
   if (mode === 'travel' && e.code === 'Escape') return play();
+  if (mode === 'cut' && ['Space', 'Enter'].includes(e.code)) { e.preventDefault(); return skipCut(); }
   if (mode !== 'play') return;
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyE' && aiming()) return shoot(); // 右クリックと左クリックを同時に押せない人のために
