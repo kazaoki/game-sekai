@@ -36,7 +36,7 @@ function blockTexture() {
 }
 const terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: blockTexture() });
 
-const SUNSET = new THREE.Color(0xff8a4a), NIGHT = new THREE.Color(0x5f78b8);
+const SUNSET = new THREE.Color(0xff8a4a), NIGHT = new THREE.Color(0x5f78b8), LAMP = new THREE.Color(0xffdcae), FLARE = new THREE.Color(0xffd04a);
 const mix = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
 
 function lookOf(info, stage) {
@@ -177,9 +177,10 @@ export class World {
     this.particles = new Particles(this.scene);
     this.trash.push(this.particles);
     this.flags = [];
-    this.lamp = new THREE.PointLight(0xffdcae, 0, 26, 1); // 洞窟で足もとを照らす明かり
+    this.lamp = new THREE.PointLight(LAMP, 0, 26, 1); // 洞窟で足もとを照らす明かり
     this.scene.add(this.lamp);
     this.dim = 0;
+    this.flare = null; // 花火の明かり { x, y, z, power }。power は 0〜1
     this.life = new Life(this, species, stage, guests);
   }
 
@@ -299,8 +300,13 @@ export class World {
     // 洞窟の奥では外の光を落とし、手元の明かりをともす
     this.dim += ((this.terrain.inCave(px, py, pz) ? 1 : 0) - this.dim) * .05;
     fog.color.multiplyScalar(1 - this.dim * .92);
-    this.lamp.position.set(px, py + 1.1, pz);
-    this.lamp.intensity = this.dim * 4.5;
+    // 花火の間は、同じ明かりを空に上げて周りを照らす
+    const flare = this.flare, shine = flare?.power || 0;
+    if (flare) this.lamp.position.set(flare.x, flare.y, flare.z); else this.lamp.position.set(px, py + 1.1, pz);
+    this.lamp.color.set(flare ? FLARE : LAMP);
+    this.lamp.distance = flare ? 150 : 26;
+    this.lamp.intensity = flare ? shine * (110 - day * 40) : this.dim * 4.5;
+    a.value.lerp(FLARE, shine * .16); b.value.lerp(FLARE, shine * .24); fog.color.lerp(FLARE, shine * .24);
     this.stars.opacity = under ? 0 : this.starDay + (.95 - this.starDay) * (1 - day);
     this.neighbors.forEach(m => m.emissive.copy(b.value));
 
@@ -308,6 +314,7 @@ export class World {
     this.hemi.intensity = .95 + day * .75;
     this.hemi.intensity *= 1 - this.dim * .45;
     if (under) this.hemi.color.lerp(n.wet, .6);
+    if (flare) { this.hemi.color.lerp(FLARE, shine * .5); this.hemi.intensity += shine * (1.3 - day * .8); }
     const sunny = T < HALF_DAY, k = (T % HALF_DAY) / HALF_DAY, arc = Math.PI * k;
     this.sun.color.set(sunny ? this.look.sun : 0x9db8ff).lerp(SUNSET, sunny ? glow * .6 : 0);
     this.sun.intensity = (under ? .5 : 1) * (sunny ? 2.5 * day : .85 * ease(k * HALF_DAY / 30) * ease((1 - k) * HALF_DAY / 30));

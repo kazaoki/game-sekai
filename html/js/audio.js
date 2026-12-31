@@ -251,12 +251,10 @@ export class Sound {
   // ヒント花火
   fx_firework() {
     this.hiss({ f: 900, to: 300, len: .3, vol: .45 });
-    this.tone({ f: 480, to: 1900, at: .05, len: 1.15, vol: .07, attack: .1, wet: .4 });
-    for (const at of [1.25, 1.95, 2.55]) {
-      this.boom(at, .42, 120);
-      for (let i = 0; i < 22; i++) this.hiss({ f: 2500 + Math.random() * 4000, at: at + .25 + Math.random() * 1.1, len: .03, vol: .09 });
-    }
-    [79, 83, 86, 91].forEach((n, i) => this.tone({ type: 'triangle', f: hz(n), at: 3.3 + i * .09, len: .6, vol: .1, wet: .5 }));
+    this.tone({ f: 480, to: 1900, at: .05, len: 1.3, vol: .07, attack: .1, wet: .4 });
+    this.boom(1.4, .62, 105);
+    for (let i = 0; i < 48; i++) this.hiss({ f: 2500 + Math.random() * 4000, at: 1.75 + Math.random() * 2.2, len: .03, vol: .09 });
+    [79, 83, 86, 91].forEach((n, i) => this.tone({ type: 'triangle', f: hz(n), at: 4.3 + i * .09, len: .6, vol: .1, wet: .5 }));
   }
   fx_tick(left) { const f = left <= 3 ? 1320 : 880, len = left <= 3 ? .3 : .14; this.tone({ type: 'square', f, len, vol: .2, cut: 3500 }); this.tone({ f, len: len * 1.4, vol: .2, wet: .3 }); }
   fx_hintend() { [76, 72, 67].forEach((n, i) => this.tone({ type: 'triangle', f: hz(n), at: i * .14, len: .4, vol: .16, wet: .4 })); }
