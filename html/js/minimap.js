@@ -35,7 +35,7 @@ export class MiniMap {
 
   toggle() { this.wide = !this.wide; }
 
-  draw(dt, p, { hints = [], flags = [], cave = false }) {
+  draw(dt, p, { hints = [], flags = [], powders = [], cave = false }) {
     const far = hints.reduce((m, q) => Math.max(m, Math.abs(wrapDelta(q.x - p.x)), Math.abs(wrapDelta(q.z - p.z))), 0);
     const goal = this.wide ? SIZE : Math.min(SIZE, Math.max(NEAR, far * 2.2)); // 花火の印がすべて入る広さ
     this.span += (goal - this.span) * Math.min(1, dt * 6);
@@ -53,6 +53,8 @@ export class MiniMap {
     { const [x, y] = edge(at(t.rocket)); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(x, y - 8 * u); g.lineTo(x + 5 * u, y + 5 * u); g.lineTo(x - 5 * u, y + 5 * u); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#ff5a2d'; g.fillRect(x - 2 * u, y + 5 * u, 4 * u, 3 * u); }
     for (const f of flags) { const [x, y] = edge(at(f)), [h, s, l] = FLAG_COLORS[f.c % FLAG_COLORS.length]; g.fillStyle = '#fff'; g.fillRect(x - u, y - 9 * u, 2 * u, 10 * u); g.fillStyle = `hsl(${h} ${s * 100}% ${l * 100}%)`; g.beginPath(); g.moveTo(x + u, y - 9 * u); g.lineTo(x + 8 * u, y - 6 * u); g.lineTo(x + u, y - 3 * u); g.closePath(); g.fill(); g.stroke(); }
     const beat = 1 + Math.sin(performance.now() / 180) * .18;
+    // 火薬。洞窟の地図にだけ出る
+    if (cave) for (const q of powders) { const [x, y] = at(q); g.fillStyle = '#ffd04a'; g.fillRect(x - 3.5 * u * beat, y - 3.5 * u * beat, 7 * u * beat, 7 * u * beat); g.strokeRect(x - 3.5 * u * beat, y - 3.5 * u * beat, 7 * u * beat, 7 * u * beat); }
     for (const q of hints) { const [x, y] = edge(at(q)); g.fillStyle = q.color; g.beginPath(); if (q.animal) g.arc(x, y, 5 * u * beat, 0, 7); else { const r = 6 * u * beat; g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); } g.fill(); g.stroke(); }
     g.save(); g.translate(half, half); g.rotate(-p.yaw); g.fillStyle = '#ff7a3d'; g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(0, -8 * u); g.lineTo(5.5 * u, 6 * u); g.lineTo(0, 3 * u); g.lineTo(-5.5 * u, 6 * u); g.closePath(); g.fill(); g.stroke(); g.restore();
   }

@@ -96,6 +96,15 @@ export function gutsModel() {
   v.line([-9, -4, 0], [10, -2, 0], 2.6, 2.6, c, k => [0, Math.sin(k * 13) * 4, Math.cos(k * 13) * 3]).line([10, -2, 0], [3, 7, 1], 2.4, 2, c, k => [Math.sin(k * 6) * 2, 0, 0]);
   return item(v);
 }
+export function powderModel() {
+  const v = new Vox(), g = new Vox(), wood = hsl(24, .4, .3), band = hsl(210, .1, .2), fire = hsl(46, 1, .62);
+  // 小さなたる。暗い洞窟でも見つけられるよう、帯と導火線の先が光る
+  for (let y = 0; y <= 15; y++) { const r = 5 + Math.sin(y / 15 * Math.PI) * 1.6; v.ball(0, y, 0, r, .5, r, (x, yy, z) => y === 2 || y === 13 ? band : (x + z + 40) % 3 ? wood : hsl(24, .4, .36)); }
+  for (let a = 0; a < 40; a++) g.set(Math.cos(a * .157) * 7.2, 7.5, Math.sin(a * .157) * 7.2, fire);
+  v.line([0, 15, 0], [3, 20, 0], .6, .6, hsl(40, .3, .7));
+  g.ball(3, 21, 0, 1.5, 1.5, 1.5, fire);
+  return { body: v.geometry(.045), glow: g.geometry(.045, [0, 0, 0], 1.4), limbs: [] };
+}
 export function leafModel() {
   const v = new Vox(), c = hsl(115, .5, .4), pale = hsl(85, .5, .68);
   for (let y = -9; y <= 13; y++) {
