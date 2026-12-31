@@ -1,0 +1,6 @@
+# 開発中に古いファイルが残らないよう、ブラウザには毎回サーバーへ更新を確かめさせる（変わっていなければ再送しない）
+<IfModule mod_headers.c>
+  <FilesMatch "\.(html|js|css)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
