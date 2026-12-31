@@ -76,7 +76,7 @@ async function persist() {
 let saveTimer = 0;
 async function autosave() {
   saveTimer = 0;
-  if (busy || !save.started || !['play', 'pause', 'book', 'bag', 'travel'].includes(mode)) return;
+  if (busy || !save.started || !['play', 'pause', 'book', 'bag', 'give', 'travel'].includes(mode)) return;
   const r = v => Math.round(v * 100) / 100, p = player;
   const pos = { planet: save.current, x: r(p.x), y: r(p.y), z: r(p.z), yaw: r(p.yaw), pitch: r(p.pitch) };
   if (JSON.stringify(pos) === JSON.stringify(save.pos)) return;
@@ -144,7 +144,7 @@ function story(lines) {
 const fade = async clear => { $('fade').classList.toggle('clear', clear); await wait(620); };
 
 function play() {
-  for (const id of ['title', 'story', 'pause', 'travel', 'book', 'bag']) show(id, false);
+  for (const id of ['title', 'story', 'pause', 'travel', 'book', 'bag', 'give']) show(id, false);
   show('hud');
   mode = 'play';
   sound.quiet(false);
@@ -376,23 +376,53 @@ function feedTarget() {
   return best;
 }
 const nameOf = a => found(a.def.from || save.current, a.def.i) ? a.def.name : '見知らぬ生き物';
+// 好物を知っているか。図鑑にある種と、あげて当てたことのある種
+const tasteKey = a => `${a.def.from || save.current}:${a.def.i}`;
+const knows = a => !!found(a.def.from || save.current, a.def.i) || save.tastes.includes(tasteKey(a));
 // 画面に出す文。押せるときは [キー, 文]
 function feedSay(a) {
   const food = ITEMS[a.def.t.fav].name;
   if (world.life.fans >= FOLLOWERS) return ['', `もう${FOLLOWERS}匹ついてきている`];
-  if (save.items[a.def.t.fav]) return ['E', `${food}をあげる`];
-  return ['', found(a.def.from || save.current, a.def.i) ? `${food}をほしがっている` : '何かをほしがっている'];
+  if (!knows(a)) return ['E', '何かをほしがっている（あげてみる）'];
+  return save.items[a.def.t.fav] ? ['E', `${food}をあげる`] : ['', `${food}をほしがっている`];
 }
 function feed() {
-  const a = feedTarget(), id = a?.def.t.fav;
+  const a = feedTarget();
   if (!a || world.life.fans >= FOLLOWERS) return;
-  if (!save.items[id]) return sound.fx('denied');
+  if (!knows(a)) return openGive(a);
+  if (!save.items[a.def.t.fav]) return sound.fx('denied');
+  eat(a);
+}
+function eat(a) {
+  const id = a.def.t.fav;
   save.items[id]--;
   const left = world.life.feed(a);
   sound.fx('feed');
   if (left) toast(`${nameOf(a)}は${ITEMS[id].name}を食べた`, `あと${left}回でなつきそう`, iconOf(id));
   persist();
 }
+// 好物が分からない相手には、持ち物から選んであげてみる。好物でなければ受け取らない（減らない）
+let giveTo = null;
+function openGive(a) {
+  const own = Object.keys(ITEMS).filter(id => save.items[id]);
+  if (!own.length) { sound.fx('denied'); return toast('あげられるものを持っていない', '生き物や植物から素材を集めよう'); }
+  giveTo = a;
+  mode = 'give'; release(); sound.fx('open');
+  $('gives').innerHTML = own.map(id => `<li data-give="${id}" role="button" tabindex="0"><img src="${iconOf(id)}" alt=""><div><b>${ITEMS[id].name}　× ${save.items[id]}</b><p>${ITEMS[id].text}</p></div></li>`).join('');
+  show('give');
+}
+function give(id) {
+  const a = giveTo;
+  giveTo = null;
+  play();
+  if (!a || a.dead || !save.items[id]) return;
+  if (id !== a.def.t.fav) { sound.fx('denied'); return toast(`${nameOf(a)}は${ITEMS[id].name}に見向きもしない`, 'ほかのものをほしがっているようだ', iconOf(id)); }
+  save.tastes.push(tasteKey(a));
+  eat(a);
+}
+$('gives').onclick = e => { const li = e.target.closest('li'); if (li) give(li.dataset.give); };
+$('gives').onkeydown = e => { if (e.code === 'Enter' && e.target.dataset.give) give(e.target.dataset.give); };
+$('give-close').onclick = play;
 
 const met = new Set();
 function befriend(a) {
@@ -578,6 +608,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') return toggleMute();
   if (mode === 'book' && (e.code === 'Tab' || e.code === 'Escape')) { sound.fx('close'); return play(); }
   if (mode === 'bag' && ['KeyI', 'Escape', 'Tab'].includes(e.code)) { sound.fx('close'); return play(); }
+  if (mode === 'give' && ['KeyE', 'Escape'].includes(e.code)) { sound.fx('close'); return play(); }
   if (mode === 'travel' && e.code === 'Escape') return play();
   if (mode !== 'play') return;
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
@@ -662,7 +693,7 @@ function toTitle() {
   show('note', oldSave);
   if (save?.started) $('continue').textContent = `つづきから（${planetOf(save.current).info.name}）`;
 }
-const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, 0])), flags: {}, hint: null, keepSea: [] });
+const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, 0])), flags: {}, hint: null, keepSea: [], tastes: [] });
 let oldSave = false; // 今の版では読めない、前の版のセーブがある
 async function newGame() {
   if (busy) return;
@@ -848,7 +879,7 @@ try {
   // 深い水の種がサメかイルカに決まる前に撮影した星は、図鑑と食いちがわないよう元の種のままにする
   if (save && !save.keepSea) save.keepSea = Array.from({ length: save.visited }, (_, k) => k + 1).filter(p => finds.has(`${p}:8`));
   // アイテムが2種類だったころのセーブ。ヤクソウは葉っぱとして引き継ぐ
-  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; }
+  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; }
 } catch { save = null; }
 save ??= { ...blank(), clock: 120 };
 loadWorld(save.current);
