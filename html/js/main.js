@@ -532,6 +532,7 @@ addEventListener('keydown', e => {
   if (mode === 'travel' && e.code === 'Escape') return play();
   if (mode !== 'play') return;
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  if (e.code === 'KeyZ' && aiming()) return shoot(); // 右クリックと左クリックを同時に押せない人のために
   keys.add(e.code);
   if (e.code === 'Tab') openBook();
   if (e.code === 'KeyI') openBag();
