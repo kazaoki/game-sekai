@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { Rng, hash } from './rng.js';
 import { SIZE, EARTH_GOAL, wrapDelta, wrap, cell } from './planet.js';
-import { earthTree, hpOf, isTree } from './species.js';
+import { earthTree, hpOf, isTree, FEEDS } from './species.js';
 import { buildModel } from './models.js';
 import { buildPerson, PEOPLE } from './people.js';
 import { hsl } from './boxes.js';
@@ -11,7 +11,8 @@ import { VIEW, bodyMat, glowMat } from './world.js';
 
 const N = SIZE * SIZE, RESPAWN = 600; // 倒されてから、別の場所にまた現れるまでの秒数
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), TINT = new THREE.Color();
-const FOLLOWERS = 4;
+export const FOLLOWERS = 4;
+const NOTICE = 2.5; // そばにいる人に気を許すまでの秒数
 const RUN = { land: 6.6, sky: 6.2, water: 3.7, cave: 5.8 }; // 逃げる速さ。主人公の走り（陸9、水中5.4）より遅くする
 const turn = (a, want, k) => a + Math.atan2(Math.sin(want - a), Math.cos(want - a)) * k;
 
@@ -88,7 +89,7 @@ export class Life {
   }
   settle(a, p) {
     const wet = a.def.zone === 'water', room = Math.max(0, this.t.water - .4 - a.height - p.h);
-    Object.assign(a, { x: p.x, z: p.z, home: p, ground: p.h, base: undefined, cave: !!p.roof, dead: false, hp: hpOf(a.def), temper: a.def.t.temper, love: false, peek: 0, bored: 0, idle: Math.random() * 6.283, mull: 0, fear: 0, tired: 0, jolt: 0 });
+    Object.assign(a, { x: p.x, z: p.z, home: p, ground: p.h, base: undefined, cave: !!p.roof, dead: false, hp: hpOf(a.def), temper: a.def.t.temper, love: false, fed: 0, trust: 0, munch: 0, peek: 0, bored: 0, idle: Math.random() * 6.283, mull: 0, fear: 0, tired: 0, jolt: 0 });
     a.swim = p.h + .2 + Math.random() * room * (a.def.rarity === 2 && a.def.t.plan !== 'dolphin' ? .4 : 1);
     if (a.def.t.plan === 'starfish') a.swim = p.h;
     a.y = wet ? a.swim : p.h;
@@ -157,7 +158,7 @@ export class Life {
   hurt(s, px, pz) {
     const fx = this.world.particles, { def } = s, at = { x: s.x, y: s.y + s.height * .5, z: s.z }, color = hsl(def.t.hue, .5, .55), alt = hsl(def.t.hue2, .7, .6);
     s.hp--; s.jolt = 1;
-    if (def.animal) { s.love = false; s.temper = 'shy'; s.fear = 3.5; s.tired = 0; s.want = Math.atan2(wrapDelta(s.x - px), wrapDelta(s.z - pz)); } else this.plantAt = null;
+    if (def.animal) { s.love = false; s.fed = s.trust = 0; s.temper = 'shy'; s.fear = 3.5; s.tired = 0; s.want = Math.atan2(wrapDelta(s.x - px), wrapDelta(s.z - pz)); } else this.plantAt = null;
     const done = s.hp <= 0, size = Math.min(.22, .06 + s.height * .03);
     fx.burst(done ? 46 : 12, at, done ? 5 : 3.4, i => ({ life: .5 + Math.random() * .6, size: size * (.6 + Math.random()), grav: 9, color: i % 3 ? color : alt }));
     if (!done) return false;
@@ -173,6 +174,13 @@ export class Life {
     const p = far[Math.floor(Math.random() * far.length)];
     if (s.def.animal) this.settle(s, p); else { this.plant(s, p); this.plantAt = null; }
     return true;
+  }
+
+  // 好物をあげる。なつくまでの残り回数を返す
+  feed(a) {
+    a.fed++; a.munch = 1.6; a.jolt = .6;
+    this.world.particles.burst(10, { x: a.x, y: a.y + a.height * .6, z: a.z }, 2, i => ({ life: .5 + Math.random() * .4, size: .09, grav: 6, color: hsl(['meat', 'sashimi'].includes(a.def.t.fav) ? 8 : 110, .6, i % 2 ? .5 : .7) }));
+    return Math.max(0, FEEDS[a.temper] - a.fed);
   }
 
   heart(a) {
@@ -227,17 +235,22 @@ export class Life {
 
   move(a, dt, px, py, pz, who) {
     const t = this.t, k = a.def.t, fly = k.move === 'fly', wet = a.def.zone === 'water', dx = wrapDelta(px - a.x), dz = wrapDelta(pz - a.z), dist = Math.hypot(dx, dz);
-    a.t += dt; a.wait -= dt; a.tired -= dt; a.peek -= dt; a.bored -= dt; a.mull -= dt;
+    a.t += dt; a.wait -= dt; a.tired -= dt; a.peek -= dt; a.bored -= dt; a.mull -= dt; a.munch -= dt;
     // 立ち止まっているときの体の向き。ときどき気まぐれに変える
     if (a.mull <= 0) { a.idle = a.dir + (Math.random() - .5) * 3.4; a.mull = 1.5 + Math.random() * 3; }
     a.jolt = Math.max(0, a.jolt - dt * 5);
     const meets = who && Math.abs(who.y - a.y) < 9 && who.cave === a.cave, calm = (fly ? 1.9 : wet ? 1.4 : k.move === 'hop' ? 2 : 1.2) * (k.speed || 1);
     let want = a.want, speed = 0, look = false;
 
+    // 気を許す：武器を持たず、走らずにそばにいると、こちらに気づいて待ってくれる
+    const gentle = meets && !a.human && !who.armed && !who.fast && a.fear <= 0 && dist < 5 + a.radius;
+    a.trust = Math.max(0, Math.min(1, a.trust + (gentle ? dt / NOTICE : -dt)));
+    // 好物を持っている人からは、おくびょうな種も逃げにくい
+    const lure = meets && !who.armed && who.items?.[k.fav] > 0;
     // 逃げる：近づくと走りだし、しばらくすると息を切らして休む
-    if (meets && a.temper === 'shy' && a.fear <= 0 && a.tired <= 0 && dist < (who.aim ? 5.5 : who.fast ? 13 : 8.5)) { a.fear = 2.6 + Math.random() * 1.4; a.want = Math.atan2(-dx, -dz) + (Math.random() - .5) * .8; }
-    // なつく：一度そばに来た人についていく。はぐれたらあきらめる
-    if (meets && a.temper === 'friendly' && !a.love && dist < 8 && this.fans < FOLLOWERS) { a.love = true; this.fans++; this.heart(a); this.onFriend?.(a); }
+    if (meets && a.temper === 'shy' && !a.love && a.fear <= 0 && a.tired <= 0 && dist < (who.fast ? 13 : a.trust >= 1 && !who.armed ? 0 : lure ? 3 : who.aim ? 5.5 : 8.5)) { a.fear = 2.6 + Math.random() * 1.4; a.want = Math.atan2(-dx, -dz) + (Math.random() - .5) * .8; }
+    // なつく：気を許した相手から好物をもらうとついていく。はぐれたらあきらめるが、また会えば思い出す
+    if (meets && !a.human && !a.love && a.trust >= 1 && a.fed >= FEEDS[a.temper] && this.fans < FOLLOWERS) { a.love = true; this.fans++; this.heart(a); this.onFriend?.(a); }
     if (a.love && who && (dist > 45 || !meets && dist > 16)) a.love = false;
 
     if (a.pose === 'sit' || a.pose === 'stand') speed = 0;
@@ -261,7 +274,8 @@ export class Life {
         a.want = Math.hypot(hx, hz) > (a.def.rarity === 2 ? wet ? 14 : 7 : 20) ? Math.atan2(hx, hz) : a.want + (Math.random() - .5) * 2.6;
       }
       want = a.want;
-      if (a.tired > 0) speed = 0;
+      if (a.trust >= 1 && !who?.aim) { want = Math.atan2(dx, dz); look = true; } // 気を許した相手を見て待つ
+      else if (a.tired > 0) speed = 0;
       else if (a.human && meets && dist < 5) { want = Math.atan2(dx, dz); look = true; }
       // 人に気づくと一瞬だけこちらを見る。カメラを構えている間は見ない
       else if (a.peek > 0 && !who?.aim) { want = Math.atan2(dx, dz); look = true; }

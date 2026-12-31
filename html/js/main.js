@@ -1,12 +1,13 @@
 // ゲーム全体の進行と画面
 import * as THREE from '../vendor/three.module.js';
 import { planetInfo, wrapDelta, EARTH_GOAL } from './planet.js';
-import { planetSpecies, RARITY, TEMPER, needOf, hintText, zoneText } from './species.js';
+import { planetSpecies, RARITY, TEMPER, FEEDS, needOf, hintText, zoneText } from './species.js';
 import { World, Portrait, HALF_DAY, VIEW } from './world.js';
+import { FOLLOWERS } from './life.js';
 import { Player, EYE } from './player.js';
 import * as store from './store.js';
 import { Sound } from './audio.js';
-import { Hand, cameraModel, meatModel, herbModel } from './hand.js';
+import { Hand, cameraModel, meatModel, boneModel, leatherModel, sashimiModel, gutsModel, leafModel, fruitModel, seedModel, flowerModel } from './hand.js';
 import { MiniMap, markColor } from './minimap.js';
 import { hsl } from './boxes.js';
 import { Touch } from './touch.js';
@@ -76,7 +77,7 @@ async function persist() {
 let saveTimer = 0;
 async function autosave() {
   saveTimer = 0;
-  if (busy || !save.started || !['play', 'pause', 'book', 'bag', 'travel'].includes(mode)) return;
+  if (busy || !save.started || !['play', 'pause', 'book', 'bag', 'give', 'travel'].includes(mode)) return;
   const r = v => Math.round(v * 100) / 100, p = player;
   const pos = { planet: save.current, x: r(p.x), y: r(p.y), z: r(p.z), yaw: r(p.yaw), pitch: r(p.pitch) };
   if (JSON.stringify(pos) === JSON.stringify(save.pos)) return;
@@ -144,7 +145,7 @@ function story(lines) {
 const fade = async clear => { $('fade').classList.toggle('clear', clear); await wait(620); };
 
 function play() {
-  for (const id of ['title', 'story', 'pause', 'travel', 'book', 'bag']) show(id, false);
+  for (const id of ['title', 'story', 'pause', 'travel', 'book', 'bag', 'give']) show(id, false);
   show('hud');
   mode = 'play';
   sound.quiet(false);
@@ -228,9 +229,23 @@ const armed = () => save.held === 'weapon';
 const holding = () => !armed() ? 'camera' : player.wet ? 'spear' : 'sword';
 const HELD = { camera: '転送カメラ', sword: '剣', spear: 'ヤリ' };
 const ITEMS = {
-  meat: { name: 'ニク', make: meatModel, text: '生き物をたおすと手に入る。ずっしりと重い。使い道はまだ分からない。' },
-  herb: { name: 'ヤクソウ', make: herbModel, text: '植物を刈りとると手に入る。すっとするにおいがする。使い道はまだ分からない。' },
+  meat: { name: '肉', make: meatModel, text: '陸や空の生き物をたおすと手に入ることがある。ずっしりと重い。狩りをする生き物の好物。' },
+  sashimi: { name: '刺し身', make: sashimiModel, text: '水の生き物をたおすと手に入ることがある。つやつやと光っている。水の中で狩りをする生き物の好物。' },
+  guts: { name: '内臓', make: gutsModel, text: '水の生き物をたおすと手に入ることがある。ぬるりとしている。使い道はまだ分からない。' },
+  bone: { name: '骨', make: boneModel, text: '生き物をたおすと手に入ることがある。かたくて、たたくと澄んだ音がする。使い道はまだ分からない。' },
+  leather: { name: '革', make: leatherModel, text: '生き物をたおすと手に入ることがある。しなやかで丈夫。使い道はまだ分からない。' },
+  leaf: { name: '葉っぱ', make: leafModel, text: '植物を刈りとると手に入ることがある。すっとするにおいがする。好物にする生き物が多い。' },
+  fruit: { name: '果実', make: fruitModel, text: '植物を刈りとると手に入ることがある。あまい香りがする。好物にする生き物がいる。' },
+  seed: { name: '種', make: seedModel, text: '植物を刈りとると手に入ることがある。小さな命がねむっている。好物にする生き物がいる。' },
+  flower: { name: '花', make: flowerModel, text: '植物を刈りとると手に入ることがある。つんでもしばらく色あせない。好物にする生き物は少ない。' },
 };
+// たおしたときに手に入るものと、その割合（%）。残りは「なし」
+const DROPS = { animal: { meat: 40, bone: 20, leather: 20 }, fish: { sashimi: 35, bone: 15, leather: 15, guts: 15 }, plant: { leaf: 40, seed: 20, fruit: 15, flower: 10 } };
+function dropOf(def) {
+  let n = Math.random() * 100;
+  for (const [id, rate] of Object.entries(DROPS[!def.animal ? 'plant' : def.zone === 'water' ? 'fish' : 'animal'])) if ((n -= rate) < 0) return id;
+  return null;
+}
 const iconOf = id => portrait.picture(`item:${id}`, ITEMS[id].make);
 
 function switchHand() {
@@ -265,7 +280,8 @@ function strike() {
   hpTimer = beaten ? 0 : 1.6;
   sound.fx(beaten ? 'beat' : 'hit', max);
   if (!beaten) return;
-  const id = hit.def.animal ? 'meat' : 'herb';
+  const id = dropOf(hit.def);
+  if (!id) return toast('何も手に入らなかった');
   save.items[id]++;
   toast(`${ITEMS[id].name}を手に入れた`, `持っている数 ${save.items[id]}`, iconOf(id));
   persist();
@@ -352,6 +368,69 @@ function countHint() {
   ticked = n > 0 ? n : 0;
 }
 
+// ---- 好物をあげる ----
+// 気を許して待っている生き物のうち、目の前のいちばん近い1匹
+function feedTarget() {
+  if (armed()) return null;
+  let best = null, near = 99;
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  for (const a of world.life.animals) {
+    if (a.dead || a.human || a.love || a.trust < 1 || a.munch > 0 || a.fed >= FEEDS[a.temper]) continue;
+    const dx = wrapDelta(a.x - player.x), dz = wrapDelta(a.z - player.z), flat = Math.hypot(dx, dz), d = flat - a.radius;
+    if (d > 4.5 || d >= near || (d > 1 && dx * fx + dz * fz < flat * .3)) continue;
+    best = a; near = d;
+  }
+  return best;
+}
+const nameOf = a => found(a.def.from || save.current, a.def.i) ? a.def.name : '見知らぬ生き物';
+// 好物を知っているか。図鑑にある種と、あげて当てたことのある種
+const tasteKey = a => `${a.def.from || save.current}:${a.def.i}`;
+const knows = a => !!found(a.def.from || save.current, a.def.i) || save.tastes.includes(tasteKey(a));
+// 画面に出す文。押せるときは [キー, 文]
+function feedSay(a) {
+  const food = ITEMS[a.def.t.fav].name;
+  if (world.life.fans >= FOLLOWERS) return ['', `もう${FOLLOWERS}匹ついてきている`];
+  if (!knows(a)) return ['E', '何かをほしがっている（あげてみる）'];
+  return save.items[a.def.t.fav] ? ['E', `${food}をあげる`] : ['', `${food}をほしがっている`];
+}
+function feed() {
+  const a = feedTarget();
+  if (!a || world.life.fans >= FOLLOWERS) return;
+  if (!knows(a)) return openGive(a);
+  if (!save.items[a.def.t.fav]) return sound.fx('denied');
+  eat(a);
+}
+function eat(a) {
+  const id = a.def.t.fav;
+  save.items[id]--;
+  const left = world.life.feed(a);
+  sound.fx('feed');
+  if (left) toast(`${nameOf(a)}は${ITEMS[id].name}を食べた`, `あと${left}回でなつきそう`, iconOf(id));
+  persist();
+}
+// 好物が分からない相手には、持ち物から選んであげてみる。好物でなければ受け取らない（減らない）
+let giveTo = null;
+function openGive(a) {
+  const own = Object.keys(ITEMS).filter(id => save.items[id]);
+  if (!own.length) { sound.fx('denied'); return toast('あげられるものを持っていない', '生き物や植物から素材を集めよう'); }
+  giveTo = a;
+  mode = 'give'; release(); sound.fx('open');
+  $('gives').innerHTML = own.map(id => `<li data-give="${id}" role="button" tabindex="0"><img src="${iconOf(id)}" alt=""><div><b>${ITEMS[id].name}　× ${save.items[id]}</b><p>${ITEMS[id].text}</p></div></li>`).join('');
+  show('give');
+}
+function give(id) {
+  const a = giveTo;
+  giveTo = null;
+  play();
+  if (!a || a.dead || !save.items[id]) return;
+  if (id !== a.def.t.fav) { sound.fx('denied'); return toast(`${nameOf(a)}は${ITEMS[id].name}に見向きもしない`, 'ほかのものをほしがっているようだ', iconOf(id)); }
+  save.tastes.push(tasteKey(a));
+  eat(a);
+}
+$('gives').onclick = e => { const li = e.target.closest('li'); if (li) give(li.dataset.give); };
+$('gives').onkeydown = e => { if (e.code === 'Enter' && e.target.dataset.give) give(e.target.dataset.give); };
+$('give-close').onclick = play;
+
 const met = new Set();
 function befriend(a) {
   sound.fx('friend');
@@ -382,7 +461,7 @@ function drawBook() {
   $('grid').innerHTML = species.map(d => `<button data-s="${d.i}" aria-pressed="${d.i === bookPick}"><img src="${pic(d)}" alt="">${found(bookPlanet, d.i) ? esc(d.name) : '？？？'}</button>`).join('');
   const d = species[bookPick], f = found(bookPlanet, d.i);
   $('detail').innerHTML = `<img src="${pic(d)}" alt=""><h3>${f ? esc(d.name) : '？？？'}</h3>
-    <dl><dt>分類</dt><dd>${zoneText(d)}</dd><dt>レア度</dt><dd>${RARITY[d.rarity]}</dd>${f && d.animal ? `<dt>性格</dt><dd>${TEMPER[d.t.temper]}</dd>` : ''}<dt>見つけた星</dt><dd>${esc(info.name)}（${info.label}）</dd>${f ? `<dt>発見した日</dt><dd>${new Date(f.at).toLocaleDateString('ja-JP')}</dd>` : ''}</dl>
+    <dl><dt>分類</dt><dd>${zoneText(d)}</dd><dt>レア度</dt><dd>${RARITY[d.rarity]}</dd>${f && d.animal ? `<dt>性格</dt><dd>${TEMPER[d.t.temper]}</dd><dt>好物</dt><dd>${ITEMS[d.t.fav].name}（${FEEDS[d.t.temper]}回でなつく）</dd>` : ''}<dt>見つけた星</dt><dd>${esc(info.name)}（${info.label}）</dd>${f ? `<dt>発見した日</dt><dd>${new Date(f.at).toLocaleDateString('ja-JP')}</dd>` : ''}</dl>
     <p>${esc(f ? d.text : hintText(d))}</p>`;
 }
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { bookPlanet = +b.dataset.p; bookPick = 0; drawBook(); } };
@@ -439,7 +518,7 @@ function openCard(def, photo, others) {
   card = { from, i: def.i }; cardLeft = 16;
   $('toasts').replaceChildren();
   $('card').innerHTML = `<img src="${photo}" alt=""><div><h3>${esc(def.name)}</h3>
-    <dl><dt>ふるさと</dt><dd><b>${esc(info.name)}</b>${from ? `（${info.label}）` : ''}</dd><dt>分類</dt><dd>${zoneText(def)}</dd>${from ? `<dt>レア度</dt><dd>${RARITY[def.rarity]}</dd>` : ''}${def.animal ? `<dt>性格</dt><dd>${TEMPER[def.t.temper]}</dd>` : ''}${f ? `<dt>発見した日</dt><dd>${new Date(f.at).toLocaleDateString('ja-JP')}</dd>` : ''}</dl>
+    <dl><dt>ふるさと</dt><dd><b>${esc(info.name)}</b>${from ? `（${info.label}）` : ''}</dd><dt>分類</dt><dd>${zoneText(def)}</dd>${from ? `<dt>レア度</dt><dd>${RARITY[def.rarity]}</dd>` : ''}${def.animal ? `<dt>性格</dt><dd>${TEMPER[def.t.temper]}</dd><dt>好物</dt><dd>${ITEMS[def.t.fav].name}</dd>` : ''}${f ? `<dt>発見した日</dt><dd>${new Date(f.at).toLocaleDateString('ja-JP')}</dd>` : ''}</dl>
     <p>${esc(from ? def.text : '地球に自力で芽生えた木。星々から命が届くたびに、数を増やしている。')}</p>
     ${others.length ? `<p class="also">いっしょに写ったもの：${others.map(d => `${esc(d.name)}（${esc(planetOf(d.from || 0).info.name)}）`).join('、')}</p>` : ''}
     ${from ? `<small>${touch ? 'タップで図鑑を開く' : '<kbd>Tab</kbd>図鑑で見る'}</small>` : ''}</div>`;
@@ -536,6 +615,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') return toggleMute();
   if (mode === 'book' && (e.code === 'Tab' || e.code === 'Escape')) { sound.fx('close'); return play(); }
   if (mode === 'bag' && ['KeyI', 'Escape', 'Tab'].includes(e.code)) { sound.fx('close'); return play(); }
+  if (mode === 'give' && ['KeyE', 'Escape'].includes(e.code)) { sound.fx('close'); return play(); }
   if (mode === 'travel' && e.code === 'Escape') return play();
   if (mode !== 'play') return;
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
@@ -547,7 +627,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyH') firework();
   if (e.code === 'KeyN') { map.toggle(); sound.fx('click'); }
   if (e.code === 'KeyF' && !armed()) aimToggle = !aimToggle;
-  if (e.code === 'KeyE' && nearRocket()) openTravel();
+  if (e.code === 'KeyE') nearRocket() ? openTravel() : feed();
   if (e.code === 'KeyR') player.reset();
 });
 
@@ -562,7 +642,7 @@ const ACTS = {
   sub: () => aiming() ? aimToggle = false : switchHand(),
   book: openBook, bag: openBag, fire: firework, flag: toggleFlag, pause,
   map: () => { map.toggle(); sound.fx('click'); },
-  prompt: () => nearRocket() ? openTravel() : flagNear() && toggleFlag(),
+  prompt: () => nearRocket() ? openTravel() : flagNear() ? toggleFlag() : feed(),
 };
 const fingers = new Touch($('view'), $('pad'), $('stick'), [$('map'), $('prompt'), $('card')], { look: (dx, dy) => mode === 'play' && look(dx, dy, .0052), act: name => mode === 'play' && ACTS[name]() });
 function setTouch(on) {
@@ -620,7 +700,7 @@ function toTitle() {
   show('note', oldSave);
   if (save?.started) $('continue').textContent = `つづきから（${planetOf(save.current).info.name}）`;
 }
-const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: { meat: 0, herb: 0 }, flags: {}, hint: null, keepSea: [] });
+const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, 0])), flags: {}, hint: null, keepSea: [], tastes: [] });
 let oldSave = false; // 今の版では読めない、前の版のセーブがある
 async function newGame() {
   if (busy) return;
@@ -709,7 +789,7 @@ function drawClock() {
   if (text !== clockText) $('clock').textContent = clockText = text;
   const shown = hintPoints().length ? hintLeft() : 0, note = !save.current ? '' : shown > 0 ? `地図の印 あと ${clockOf(shown)}` : hintWait() > 0 ? `花火の準備 あと ${clockOf(hintWait())}` : touch ? 'ヒント花火が使える' : 'H　ヒント花火が使える';
   if (note !== hintNote) { $('hint').textContent = hintNote = note; $('hint').className = shown > 0 ? shown <= 10 ? 'last' : 'on' : ''; }
-  const h = `${HELD[holding()]}${save.current ? '　ニク ' + save.items.meat + '　ヤクソウ ' + save.items.herb : ''}`;
+  const h = `${HELD[holding()]}${save.current ? `　素材 ${Object.keys(ITEMS).reduce((n, id) => n + save.items[id], 0)}` : ''}`;
   if (h !== heldText) $('held').textContent = heldText = h;
 }
 
@@ -769,7 +849,7 @@ function loop(now) {
     camera.position.set(player.x, player.y + EYE + Math.sin(player.step * 2.2) * .035, player.z);
     camera.rotation.set(player.pitch, player.yaw, 0);
     inCave = world.terrain.inCave(player.x, player.y + EYE, player.z);
-    world.update(mode === 'play' ? dt : 0, player.x, player.y + EYE, player.z, { y: player.y, yaw: player.yaw, aim, fast: Math.hypot(player.vx, player.vz) > 6 || strikeWait > 0, cave: inCave });
+    world.update(mode === 'play' ? dt : 0, player.x, player.y + EYE, player.z, { y: player.y, yaw: player.yaw, aim, fast: Math.hypot(player.vx, player.vz) > 6 || strikeWait > 0, cave: inCave, armed: armed(), items: save.items });
     map.draw(dt, player, { hints: hintPoints(), flags: flagsHere(), cave: inCave });
     hand.update(dt, holding(), player.step, aim);
     const dx = wrapDelta(r.x - player.x), dz = wrapDelta(r.z - player.z);
@@ -777,9 +857,11 @@ function loop(now) {
     $('home').lastElementChild.textContent = `ロケット ${Math.round(Math.hypot(dx, dz))}m`;
     drawClock();
     const near = nearRocket(), flag = !near && flagNear();
-    show('prompt', !!(near || flag) && !aim);
-    const say = near ? 'ロケットに乗る' : flag ? '旗を抜く' : promptText;
-    if (say !== promptText) $('prompt').innerHTML = `${touch ? '' : `<kbd>${near ? 'E' : 'T'}</kbd>`}${promptText = say}`;
+    const pet = !near && !flag && !aim && mode === 'play' && feedTarget();
+    const [key, say] = near ? ['E', 'ロケットに乗る'] : flag ? ['T', '旗を抜く'] : pet ? feedSay(pet) : ['', ''];
+    show('prompt', !!say && !aim);
+    const html = `${touch || !key ? '' : `<kbd>${key}</kbd>`}${say}`;
+    if (say && html !== promptText) $('prompt').innerHTML = promptText = html;
   }
   if (['title', 'story', 'cut', 'fire'].includes(mode)) hand.root.visible = false;
   const fov = fovOf(aim);
@@ -803,6 +885,8 @@ try {
   if (save) for (const f of await store.loadFinds()) finds.set(f.id, f);
   // 深い水の種がサメかイルカに決まる前に撮影した星は、図鑑と食いちがわないよう元の種のままにする
   if (save && !save.keepSea) save.keepSea = Array.from({ length: save.visited }, (_, k) => k + 1).filter(p => finds.has(`${p}:8`));
+  // アイテムが2種類だったころのセーブ。ヤクソウは葉っぱとして引き継ぐ
+  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; }
 } catch { save = null; }
 save ??= { ...blank(), clock: 120 };
 loadWorld(save.current);

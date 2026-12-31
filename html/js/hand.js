@@ -66,9 +66,60 @@ export function meatModel() {
   v.ball(0, 0, 0, 9, 7.6, 7, (x, y, z) => (x + y * 2 + z + 60) % 7 < 1 ? fat : flesh);
   return { body: v.geometry(.05), glow: null, limbs: [] };
 }
-export function herbModel() {
-  const v = new Vox(), a = hsl(130, .5, .42), b = hsl(105, .55, .52), pale = hsl(80, .5, .75);
-  for (const [dx, h, c] of [[-7, 9, a], [7, 10, b], [-3, 14, b], [4, 15, a], [0, 17, b]]) { v.line([0, 0, 0], [dx, h, 0], .6, .5, pale); for (let i = 3; i < h; i += 3) for (const s of [-1, 1]) v.line([dx * i / h, i, 0], [dx * i / h + s * 3.6, i + 2, s], 1.1, .6, c); v.ball(dx, h, 0, 1.6, 2, 1.2, c); }
-  v.ball(0, 2, 0, 2, 1, 2, hsl(18, .6, .5));
-  return { body: v.geometry(.05), glow: null, limbs: [] };
+const item = (v, u = .05) => ({ body: v.geometry(u), glow: null, limbs: [] });
+export function boneModel() {
+  const v = new Vox(), c = hsl(45, .35, .88), shade = hsl(40, .25, .72), tint = (x, y, z) => (x * 3 + y + z * 5 + 90) % 11 < 1 ? shade : c;
+  v.line([-9, -7, 0], [9, 7, 0], 2, 2, tint);
+  for (const s of [-1, 1]) v.ball(s * 9, s * 11, 0, 3.2, 3.2, 2.8, tint).ball(s * 13, s * 6, 0, 3.2, 3.2, 2.8, tint);
+  return item(v);
+}
+export function leatherModel() {
+  const v = new Vox(), c = hsl(26, .5, .4), rim = hsl(24, .5, .27), spot = hsl(28, .45, .5);
+  // 四すみに足の形が残る、広げた一枚革
+  const wide = y => 8 + (Math.abs(y) > 6 ? 4 : 0) - (Math.abs(y) > 9 ? 2 : 0) - (Math.abs(y) < 3 ? 1 : 0), inside = (x, y) => Math.abs(y) <= 11 && Math.abs(x) <= wide(y) && !(Math.abs(y) > 8 && Math.abs(x) < 4);
+  for (let x = -12; x <= 12; x++) for (let y = -11; y <= 11; y++) if (inside(x, y)) {
+    const edge = !inside(x + 1, y) || !inside(x - 1, y) || !inside(x, y + 1) || !inside(x, y - 1);
+    v.set(x, y, Math.round(Math.sin(x * .4) * 1.2), edge ? rim : Math.hypot(x + 3, y - 3) < 2.6 || Math.hypot(x - 4, y + 3) < 2 ? spot : c);
+  }
+  return item(v);
+}
+export function sashimiModel() {
+  const v = new Vox(), c = hsl(10, .8, .62), line = hsl(20, .7, .88), leaf = hsl(125, .5, .4);
+  v.ball(0, -2, 0, 14, 1.2, 8, leaf);
+  // 斜めに重ねた3切れ
+  for (const o of [-8, 0, 8]) for (let y = 0; y <= 8; y++) for (let z = -5; z <= 5; z++) for (let x = 0; x < 3; x++) v.set(o + x + y * .6 - 3, y, z, (z + y + 20) % 4 === 0 ? line : c);
+  return item(v);
+}
+export function gutsModel() {
+  const v = new Vox(), c = hsl(350, .55, .62), deep = hsl(4, .6, .36);
+  v.ball(-5, 4, -1, 6, 4.4, 4, deep);
+  v.line([-9, -4, 0], [10, -2, 0], 2.6, 2.6, c, k => [0, Math.sin(k * 13) * 4, Math.cos(k * 13) * 3]).line([10, -2, 0], [3, 7, 1], 2.4, 2, c, k => [Math.sin(k * 6) * 2, 0, 0]);
+  return item(v);
+}
+export function leafModel() {
+  const v = new Vox(), c = hsl(115, .5, .4), pale = hsl(85, .5, .68);
+  for (let y = -9; y <= 13; y++) {
+    const w = Math.sin((y + 10) / 24 * Math.PI) ** .8 * 8;
+    for (let x = -Math.floor(w); x <= w; x++) v.set(x, y, Math.round(Math.abs(x) * .3), x === 0 || (y - Math.abs(x) + 40) % 5 === 0 ? pale : c);
+  }
+  v.line([0, -15, 0], [0, -9, 0], .9, .9, pale);
+  return item(v);
+}
+export function fruitModel() {
+  const v = new Vox(), c = hsl(8, .75, .5), light = hsl(24, .85, .62), leaf = hsl(115, .5, .42);
+  v.ball(-3, 0, 0, 7, 8, 7, (x, y) => y > 4 ? light : c).ball(3, 0, 0, 7, 8, 7, (x, y) => y > 4 ? light : c);
+  v.line([0, 7, 0], [1, 13, 0], .9, .9, wood).ball(6, 12, 0, 4.4, 1.8, 2, leaf);
+  return item(v);
+}
+export function seedModel() {
+  const v = new Vox(), c = hsl(32, .5, .42), line = hsl(42, .5, .72);
+  for (const [cx, cy, cz] of [[-6, -3, 0], [6, -4, 1], [0, 5, -1]]) v.ball(cx, cy, cz, 3.8, 5.6, 2.8, x => Math.abs(x - cx) % 3 === 1 ? line : c).ball(cx, cy + 5, cz, 1.2, 2, 1.2, line);
+  return item(v, .06);
+}
+export function flowerModel() {
+  const v = new Vox(), petal = hsl(335, .75, .68), deep = hsl(335, .7, .55), leaf = hsl(115, .5, .42);
+  v.line([0, -14, -1], [0, 4, -1], .9, .9, leaf).ball(4, -8, -1, 4, 1.8, 1.4, leaf).ball(-4, -5, -1, 4, 1.8, 1.4, leaf);
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; v.ball(Math.cos(a) * 5.6, 5 + Math.sin(a) * 5.6, 0, 3.4, 3.4, 1.4, (x, y) => Math.hypot(x, y - 5) < 5 ? deep : petal); }
+  v.ball(0, 5, 1, 2.8, 2.8, 2, gold);
+  return item(v);
 }
