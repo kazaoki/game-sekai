@@ -125,6 +125,20 @@ export class Sound {
     this.hiss({ type: 'lowpass', f: 1400, to: 90, at, len: .8, vol: vol * 1.1 });
   }
 
+  // 途中で止められる音。fn の中で鳴らした音は専用の出口を通り、hush() でまとめて消せる
+  ride(fn) {
+    const c = this.ctx, bus = c.createGain(), hall = c.createGain(), { sfx, sfxHall } = this;
+    bus.connect(sfx); hall.connect(sfxHall);
+    this.riding = [bus, hall];
+    this.sfx = bus; this.sfxHall = hall;
+    try { fn(); } finally { this.sfx = sfx; this.sfxHall = sfxHall; }
+  }
+  hush() {
+    if (!this.ctx || !this.riding) return;
+    for (const g of this.riding) g.gain.setTargetAtTime(0, this.ctx.currentTime, .06);
+    this.riding = null;
+  }
+
   // ---- BGM ----
   // 同じ環境でも、星のシード値ごとに旋律が変わる
   play(name, seed) {
@@ -232,7 +246,8 @@ export class Sound {
   fx_splash() { this.hiss({ f: 1800, to: 500, q: .5, len: .45, vol: .4, attack: .02 }); }
   fx_swim() { this.hiss({ f: 700, to: 1100, q: 1.5, len: .3, vol: .13, attack: .1 }); }
   // 点火の爆発 → 地響き → 1.5秒後に離陸 → 遠ざかる
-  fx_launch() {
+  fx_launch() { this.ride(() => this.launch()); }
+  launch() {
     this.boom(0, .36); this.boom(1.45, .3, 70);
     this.roar({ env: [[.12, .2], [1.4, .2], [1.75, .31], [3.4, .25], [5.4, .11], [7.6, 0]], cut: [[0, 180], [1.4, 320], [1.9, 1500], [3.6, 900], [7.6, 140]], drive: 2.2 });
     this.roar({ env: [[1.4, .02], [1.8, .08], [3, .06], [5.6, 0]], cut: [[0, 700], [1.8, 5200], [5.6, 700]], deep: false });
@@ -240,7 +255,8 @@ export class Sound {
     for (let i = 0; i < 46; i++) this.hiss({ f: 500 + Math.random() * 1500, at: 1.5 + (i / 46) ** 1.3 * 4, len: .03 + Math.random() * .05, vol: .18 * (1 - i / 60) }); // パチパチとはぜる音
   }
   // 近づく噴射 → 逆噴射 → 接地 → 蒸気
-  fx_arrive() {
+  fx_arrive() { this.ride(() => this.arrive()); }
+  arrive() {
     this.roar({ env: [[1.2, .08], [2.2, .17], [2.4, .3], [3.9, .27], [4.35, .05], [5, 0]], cut: [[0, 160], [2.2, 420], [2.5, 1300], [3.9, 900], [5, 120]], drive: 2 });
     this.tone({ type: 'sawtooth', f: 58, to: 32, len: 4.4, vol: .08, attack: 1.4, cut: 170 });
     this.boom(4.25, .42, 110);
