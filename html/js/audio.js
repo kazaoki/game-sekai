@@ -268,7 +268,14 @@ export class Sound {
   fx_hit() { this.tone({ f: 190, to: 75, len: .12, vol: .32 }); this.hiss({ f: 1300, to: 500, len: .09, vol: .4 }); }
   fx_beat() { this.tone({ f: 260, to: 60, len: .32, vol: .3 }); this.hiss({ f: 2400, to: 300, len: .35, vol: .3 }); [67, 74].forEach((n, i) => this.tone({ type: 'triangle', f: hz(n), at: .22 + i * .08, len: .3, vol: .12, wet: .3 })); }
   fx_friend() { [72, 76, 79, 84].forEach((n, i) => this.tone({ f: hz(n), at: i * .07, len: .3, vol: .13, wet: .4 })); }
-  fx_send() { for (let i = 0; i < 9; i++) this.tone({ f: hz(84 + i * 2), at: .75 + i * .045, len: .16, vol: .035, wet: .6 }); }
+  // 転送：うなりが高まり、光の粒がかけ上がって、最後にはじける
+  fx_send() {
+    this.tone({ type: 'sawtooth', f: 130, to: 1100, len: 1.05, vol: .08, attack: .3, cut: 1500 });
+    this.hiss({ f: 700, to: 6500, q: 2, at: .2, len: .85, vol: .24, attack: .55 });
+    for (let i = 0; i < 12; i++) this.tone({ f: hz(72 + i * 2), at: .2 + i * .065, len: .14, vol: .045, wet: .6 });
+    this.tone({ f: 2093, to: 3136, at: .98, len: .4, vol: .1, wet: .7 });
+    this.hiss({ type: 'highpass', f: 5000, at: .98, len: .28, vol: .12 });
+  }
   fx_drip() { const f = 900 + Math.random() * 900; this.tone({ f, to: f * 1.7, len: .09, vol: .3, wet: 1, pan: Math.random() * 1.6 - .8 }); }
   // 種ごとに決まった声で鳴く
   fx_call(def, near, pan) {

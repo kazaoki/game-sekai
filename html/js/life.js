@@ -12,6 +12,9 @@ import { VIEW, bodyMat, glowMat } from './world.js';
 const N = SIZE * SIZE, RESPAWN = 600; // 倒されてから、別の場所にまた現れるまでの秒数
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), TINT = new THREE.Color();
 const FOLLOWERS = 4;
+const SEND = 1.3; // 転送の光に包まれてから消えるまでの秒数
+// 転送中の姿：しばらく震え、細く長く引きのばされながら浮き上がる
+const sendShape = t => { const p = Math.min(1, Math.max(0, (t - .3) / .65)) ** 2; return { wide: 1 - p, tall: 1 + p * 2.2, lift: p * 1.6, shake: Math.sin(t * 70) * .05 * (1 - p) }; };
 const RUN = { land: 6.6, sky: 6.2, water: 3.7, cave: 5.8 }; // 逃げる速さ。主人公の走り（陸9、水中5.4）より遅くする
 const turn = (a, want, k) => a + Math.atan2(Math.sin(want - a), Math.cos(want - a)) * k;
 
@@ -21,7 +24,7 @@ const skins = () => tints ??= [[1, 1, 1], [1.12, 1.02, .92], [.92, 1.02, 1.12], 
 export class Life {
   // species：この星の種。guests：地球に帰ってきた種
   constructor(world, species, stage, guests) {
-    Object.assign(this, { world, t: world.terrain, scene: world.scene, animals: [], plants: [], graves: [], hearts: [], plantAt: null });
+    Object.assign(this, { world, t: world.terrain, scene: world.scene, animals: [], plants: [], graves: [], hearts: [], sends: [], plantAt: null });
     this.onFriend = null;
     const t = this.t, rng = new Rng(hash(world.info.seed, 5, stage));
     this.spots = { land: [], water: [], cave: [] };
@@ -139,8 +142,8 @@ export class Life {
   }
 
   *subjects() {
-    for (const a of this.animals) if (!a.dead && !a.human) yield a;
-    for (const p of this.plants) for (const it of p.items) if (!it.dead) yield it;
+    for (const a of this.animals) if (!a.dead && !a.human && a.sent == null) yield a;
+    for (const p of this.plants) for (const it of p.items) if (!it.dead && it.sent == null) yield it;
   }
 
   // 種ごとに、いちばん近い1体の場所を返す（ヒント花火）
@@ -167,6 +170,37 @@ export class Life {
     this.graves.push({ s, left: RESPAWN });
     return true;
   }
+  // 撮ったものを地球へ転送する。光の柱に包まれて消え、たおしたときと同じように、しばらくすると離れた場所にまた現れる
+  send(s) {
+    if (s.dead || s.sent != null) return;
+    this.beamGeo ??= (() => { const g = new THREE.BoxGeometry(1, 1, 1); this.world.trash.push(g); return g; })();
+    const mat = new THREE.MeshBasicMaterial({ color: 0x66ffe0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    const m = new THREE.Mesh(this.beamGeo, mat);
+    this.world.trash.push(mat);
+    this.scene.add(m);
+    s.sent = 0; s.love = false;
+    this.sends.push({ s, m });
+  }
+  sending(dt, px, pz) {
+    const fx = this.world.particles;
+    this.sends = this.sends.filter(({ s, m }) => {
+      const was = s.sent, t = s.sent += dt, x = px + wrapDelta(s.x - px), z = pz + wrapDelta(s.z - pz), r = Math.max(.5, s.radius);
+      // 光の柱：すっと立ち上がり、最後に細くなって消える
+      const k = Math.min(1, t / .25) * Math.min(1, Math.max(0, (SEND - t) / .3));
+      m.position.set(x, s.y + 30, z);
+      m.scale.set(r * 1.7 * k + .01, 60, r * 1.7 * k + .01);
+      m.material.opacity = .4 * k + Math.sin(t * 40) * .05 * k;
+      if (dt) for (let i = 0; i < 5; i++) { const a = Math.random() * 6.283, d = Math.random() * r; fx.emit({ x: s.x + Math.cos(a) * d, y: s.y + Math.random() * s.height * (1 + t), z: s.z + Math.sin(a) * d, vy: 7 + Math.random() * 12, life: .35 + Math.random() * .4, size: .1, color: hsl(168, .9, i % 3 ? .6 : .88) }); }
+      if (was < .95 && t >= .95) fx.burst(36, { x: s.x, y: s.y + s.height + 1.6, z: s.z }, 4, i => ({ vy: 6 + Math.random() * 10, life: .5 + Math.random() * .5, size: .12, drag: 1, color: hsl(168, .9, i % 2 ? .7 : .92) }));
+      if (!s.def.animal) this.plantAt = null; // 植物は毎フレーム描き直す
+      if (t < SEND) return true;
+      s.sent = null; s.dead = true;
+      if (s.def.animal) s.g.visible = false; else if (s.model.trunk) this.t.trunk[cell(s.x, s.z)] = 0;
+      this.graves.push({ s, left: RESPAWN });
+      this.scene.remove(m); m.material.dispose();
+      return false;
+    });
+  }
   revive(s, px, pz) {
     const far = s.pool.filter(p => Math.hypot(wrapDelta(p.x - px), wrapDelta(p.z - pz)) > 45);
     if (!far.length) return false;
@@ -184,6 +218,7 @@ export class Life {
 
   update(dt, px, py, pz, who) {
     if (dt) this.graves = this.graves.filter(g => (g.left -= dt) > 0 || !this.revive(g.s, px, pz));
+    this.sending(dt, px, pz);
     if (!this.plantAt || Math.hypot(this.plantAt.x - px, this.plantAt.z - pz) > 3) this.drawPlants(px, pz);
     this.fans = this.animals.reduce((n, a) => n + (a.love && !a.dead), 0);
     for (const a of this.animals) if (!a.dead) this.move(a, dt, px, py, pz, who);
@@ -203,7 +238,8 @@ export class Life {
       for (const it of p.items) {
         const dx = wrapDelta(it.x - px), dz = wrapDelta(it.z - pz);
         if (it.dead || Math.hypot(dx, dz) > VIEW.r + 3) continue;
-        M.compose(V.set(px + dx, it.y, pz + dz), Q.setFromAxisAngle(UP, it.rot), S.set(it.scale * it.wide, it.scale, it.scale * it.wide));
+        const b = it.sent == null ? null : sendShape(it.sent), w = it.scale * it.wide * (b ? b.wide : 1);
+        M.compose(V.set(px + dx + (b ? b.shake : 0), it.y + (b ? b.lift : 0), pz + dz), Q.setFromAxisAngle(UP, it.rot), S.set(w, it.scale * (b ? b.tall : 1), w));
         for (const m of p.meshes) { m.setMatrixAt(n, M); if (m.instanceColor) m.setColorAt(n, TINT.setRGB(...it.tint)); }
         n++;
       }
@@ -227,6 +263,15 @@ export class Life {
 
   move(a, dt, px, py, pz, who) {
     const t = this.t, k = a.def.t, fly = k.move === 'fly', wet = a.def.zone === 'water', dx = wrapDelta(px - a.x), dz = wrapDelta(pz - a.z), dist = Math.hypot(dx, dz);
+    if (a.sent != null) {
+      // 転送中はその場で光に吸い上げられる
+      const b = sendShape(a.sent);
+      a.g.visible = b.wide > .02;
+      a.g.position.set(px - dx, a.y + b.lift, pz - dz);
+      a.g.rotation.z = b.shake * 3;
+      a.g.scale.set(a.sx * b.wide, a.sy * b.tall, a.sx * b.wide);
+      return;
+    }
     a.t += dt; a.wait -= dt; a.tired -= dt; a.peek -= dt; a.bored -= dt; a.mull -= dt;
     // 立ち止まっているときの体の向き。ときどき気まぐれに変える
     if (a.mull <= 0) { a.idle = a.dir + (Math.random() - .5) * 3.4; a.mull = 1.5 + Math.random() * 3; }
