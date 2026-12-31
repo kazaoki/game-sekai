@@ -267,6 +267,7 @@ export class Sound {
   fx_swing(wet) { this.hiss({ f: wet ? 350 : 700, to: wet ? 900 : 2300, q: 1.2, len: wet ? .28 : .17, vol: .36, attack: .06 }); }
   fx_hit() { this.tone({ f: 190, to: 75, len: .12, vol: .32 }); this.hiss({ f: 1300, to: 500, len: .09, vol: .4 }); }
   fx_beat() { this.tone({ f: 260, to: 60, len: .32, vol: .3 }); this.hiss({ f: 2400, to: 300, len: .35, vol: .3 }); [67, 74].forEach((n, i) => this.tone({ type: 'triangle', f: hz(n), at: .22 + i * .08, len: .3, vol: .12, wet: .3 })); }
+  fx_feed() { for (let i = 0; i < 3; i++) this.hiss({ f: 520, to: 300, at: i * .15, len: .07, vol: .3 }); this.tone({ f: 620, to: 880, at: .5, len: .12, vol: .1 }); }
   fx_friend() { [72, 76, 79, 84].forEach((n, i) => this.tone({ f: hz(n), at: i * .07, len: .3, vol: .13, wet: .4 })); }
   fx_send() { for (let i = 0; i < 9; i++) this.tone({ f: hz(84 + i * 2), at: .75 + i * .045, len: .16, vol: .035, wet: .6 }); }
   fx_drip() { const f = 900 + Math.random() * 900; this.tone({ f, to: f * 1.7, len: .09, vol: .3, wet: 1, pan: Math.random() * 1.6 - .8 }); }
