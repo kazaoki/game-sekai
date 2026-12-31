@@ -83,6 +83,19 @@ export function leatherModel() {
   }
   return item(v);
 }
+export function sashimiModel() {
+  const v = new Vox(), c = hsl(10, .8, .62), line = hsl(20, .7, .88), leaf = hsl(125, .5, .4);
+  v.ball(0, -2, 0, 14, 1.2, 8, leaf);
+  // 斜めに重ねた3切れ
+  for (const o of [-8, 0, 8]) for (let y = 0; y <= 8; y++) for (let z = -5; z <= 5; z++) for (let x = 0; x < 3; x++) v.set(o + x + y * .6 - 3, y, z, (z + y + 20) % 4 === 0 ? line : c);
+  return item(v);
+}
+export function gutsModel() {
+  const v = new Vox(), c = hsl(350, .55, .62), deep = hsl(4, .6, .36);
+  v.ball(-5, 4, -1, 6, 4.4, 4, deep);
+  v.line([-9, -4, 0], [10, -2, 0], 2.6, 2.6, c, k => [0, Math.sin(k * 13) * 4, Math.cos(k * 13) * 3]).line([10, -2, 0], [3, 7, 1], 2.4, 2, c, k => [Math.sin(k * 6) * 2, 0, 0]);
+  return item(v);
+}
 export function leafModel() {
   const v = new Vox(), c = hsl(115, .5, .4), pale = hsl(85, .5, .68);
   for (let y = -9; y <= 13; y++) {

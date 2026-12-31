@@ -62,7 +62,7 @@ const HOPS = ['beast', 'capling', 'hopper', 'frog', 'slime'], SLOW = ['snail', '
 const TOUGH = ['dolphin', 'saurian', 'trunker', 'golem', 'whale', 'shark'], WOODY = ['tree', 'willow', 'palm', 'fan', 'conifer', 'baobab', 'umbrella', 'topiary', 'mushroom', 'cactus', 'bamboo'];
 export const isTree = def => ['tree', 'palm', 'willow', 'fan', 'conifer', 'baobab', 'umbrella', 'topiary'].includes(def.t.form);
 
-// 好物。狩りをする型は肉、ほかは植物の素材。手に入りにくい花は少なめにする
+// 好物。狩りをする型は肉（水の中では刺し身）、ほかは植物の素材。手に入りにくい花は少なめにする
 const HUNTERS = ['shark', 'swordfish', 'angler', 'owl', 'mantis', 'spider', 'scorpion', 'serpent'], FOODS = ['leaf', 'leaf', 'leaf', 'seed', 'seed', 'fruit', 'fruit', 'flower'];
 // なつくまでに好物をあげる回数
 export const FEEDS = { friendly: 1, calm: 2, shy: 3 };
@@ -109,7 +109,7 @@ export function planetSpecies(info) {
         speed: SPEED[plan] || 1,
         size: rng.pick(zone === 'water' ? [.6, .75, .9] : zone === 'sky' ? [.65, .8, 1] : zone === 'cave' ? [.6, .75, .9] : [.65, .85, 1.05, 1.35]) * (rarity === 2 ? 1.2 : 1),
         hue: hue() + rng.range(-8, 8), hue2: hue2(), light: rng.range(.48, .66),
-        fav: HUNTERS.includes(plan) ? 'meat' : FOODS[hash(info.seed, 14, list.length) % FOODS.length],
+        fav: HUNTERS.includes(plan) ? zone === 'water' ? 'sashimi' : 'meat' : FOODS[hash(info.seed, 14, list.length) % FOODS.length],
         temper: plan === 'dolphin' ? 'friendly' : tempers[zone][k] === 'shy' && SLOW.includes(plan) ? 'calm' : tempers[zone][k],
       };
       list.push({ i: list.length, animal: true, zone, rarity, name: makeName(rng, used, SUFFIX[plan]), t, text: animalText(rng, t, zone, rarity) });

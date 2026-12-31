@@ -7,7 +7,7 @@ import { FOLLOWERS } from './life.js';
 import { Player, EYE } from './player.js';
 import * as store from './store.js';
 import { Sound } from './audio.js';
-import { Hand, cameraModel, meatModel, boneModel, leatherModel, leafModel, fruitModel, seedModel, flowerModel } from './hand.js';
+import { Hand, cameraModel, meatModel, boneModel, leatherModel, sashimiModel, gutsModel, leafModel, fruitModel, seedModel, flowerModel } from './hand.js';
 import { MiniMap, markColor } from './minimap.js';
 import { hsl } from './boxes.js';
 import { Touch } from './touch.js';
@@ -228,7 +228,9 @@ const armed = () => save.held === 'weapon';
 const holding = () => !armed() ? 'camera' : player.wet ? 'spear' : 'sword';
 const HELD = { camera: '転送カメラ', sword: '剣', spear: 'ヤリ' };
 const ITEMS = {
-  meat: { name: '肉', make: meatModel, text: '生き物をたおすと手に入ることがある。ずっしりと重い。狩りをする生き物の好物。' },
+  meat: { name: '肉', make: meatModel, text: '陸や空の生き物をたおすと手に入ることがある。ずっしりと重い。狩りをする生き物の好物。' },
+  sashimi: { name: '刺し身', make: sashimiModel, text: '水の生き物をたおすと手に入ることがある。つやつやと光っている。水の中で狩りをする生き物の好物。' },
+  guts: { name: '内臓', make: gutsModel, text: '水の生き物をたおすと手に入ることがある。ぬるりとしている。使い道はまだ分からない。' },
   bone: { name: '骨', make: boneModel, text: '生き物をたおすと手に入ることがある。かたくて、たたくと澄んだ音がする。使い道はまだ分からない。' },
   leather: { name: '革', make: leatherModel, text: '生き物をたおすと手に入ることがある。しなやかで丈夫。使い道はまだ分からない。' },
   leaf: { name: '葉っぱ', make: leafModel, text: '植物を刈りとると手に入ることがある。すっとするにおいがする。好物にする生き物が多い。' },
@@ -237,10 +239,10 @@ const ITEMS = {
   flower: { name: '花', make: flowerModel, text: '植物を刈りとると手に入ることがある。つんでもしばらく色あせない。好物にする生き物は少ない。' },
 };
 // たおしたときに手に入るものと、その割合（%）。残りは「なし」
-const DROPS = { animal: { meat: 40, bone: 20, leather: 20 }, plant: { leaf: 40, seed: 20, fruit: 15, flower: 10 } };
+const DROPS = { animal: { meat: 40, bone: 20, leather: 20 }, fish: { sashimi: 35, bone: 15, leather: 15, guts: 15 }, plant: { leaf: 40, seed: 20, fruit: 15, flower: 10 } };
 function dropOf(def) {
   let n = Math.random() * 100;
-  for (const [id, rate] of Object.entries(DROPS[def.animal ? 'animal' : 'plant'])) if ((n -= rate) < 0) return id;
+  for (const [id, rate] of Object.entries(DROPS[!def.animal ? 'plant' : def.zone === 'water' ? 'fish' : 'animal'])) if ((n -= rate) < 0) return id;
   return null;
 }
 const iconOf = id => portrait.picture(`item:${id}`, ITEMS[id].make);

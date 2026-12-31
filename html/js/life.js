@@ -179,7 +179,7 @@ export class Life {
   // 好物をあげる。なつくまでの残り回数を返す
   feed(a) {
     a.fed++; a.munch = 1.6; a.jolt = .6;
-    this.world.particles.burst(10, { x: a.x, y: a.y + a.height * .6, z: a.z }, 2, i => ({ life: .5 + Math.random() * .4, size: .09, grav: 6, color: hsl(a.def.t.fav === 'meat' ? 8 : 110, .6, i % 2 ? .5 : .7) }));
+    this.world.particles.burst(10, { x: a.x, y: a.y + a.height * .6, z: a.z }, 2, i => ({ life: .5 + Math.random() * .4, size: .09, grav: 6, color: hsl(['meat', 'sashimi'].includes(a.def.t.fav) ? 8 : 110, .6, i % 2 ? .5 : .7) }));
     return Math.max(0, FEEDS[a.temper] - a.fed);
   }
 
