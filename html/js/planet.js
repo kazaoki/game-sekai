@@ -207,7 +207,7 @@ function addCaves(rng, t, start) {
     level();
     // 落ちたら出られない穴ができたら、掘る前に戻して別の場所を探す
     if (!escapes()) { [H, K, F, C, dry].forEach((a, i) => a.set(before[i])); continue; }
-    t.caves.push({ x: wrap(from.x) + .5, z: wrap(from.z) + .5 });
+    t.caves.push({ x: wrap(from.x) + .5, z: wrap(from.z) + .5, rooms });
   }
 }
 
@@ -255,6 +255,22 @@ export function buildTerrain(info, earthStage = 0) {
   const r = reachable(t, start);
   t.reach = r.seen; t.reachRatio = best.count / N;
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) t.trunk[cell(x + dx, z + dz)] = 12;
+  // 火薬：洞窟ごとに1つか2つ。奥の広間から順に、歩いて行ける床に置く
+  t.powders = [];
+  t.caves.forEach((cave, i) => {
+    const want = 1 + hash(info.seed, 21, i) % 2, used = [];
+    for (const room of [...cave.rooms].reverse()) {
+      if (used.length >= want) break;
+      let spot = null;
+      for (let d = 0; d < 5 && !spot; d++) for (let a = 0; a < 8 && !spot; a++) {
+        const c = cell(room.x + Math.sin(a * .785) * d, room.z + Math.cos(a * .785) * d);
+        if (r.seen[c + N] && C[c] - F[c] >= 3 && !used.includes(c)) spot = c;
+      }
+      if (spot === null) continue;
+      used.push(spot);
+      t.powders.push({ id: `${i}-${used.length}`, x: spot % SIZE + .5, y: F[spot], z: ((spot / SIZE) | 0) + .5 });
+    }
+  });
 
   t.height = (x, z) => H[cell(x, z)];
   t.solid = (x, y, z) => { const c = cell(x, z); return y < H[c] && !(y >= F[c] && y < C[c]); };

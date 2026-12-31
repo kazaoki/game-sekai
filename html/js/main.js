@@ -7,7 +7,7 @@ import { FOLLOWERS } from './life.js';
 import { Player, EYE } from './player.js';
 import * as store from './store.js';
 import { Sound } from './audio.js';
-import { Hand, cameraModel, meatModel, boneModel, leatherModel, sashimiModel, gutsModel, leafModel, fruitModel, seedModel, flowerModel } from './hand.js';
+import { Hand, cameraModel, meatModel, boneModel, leatherModel, powderModel, sashimiModel, gutsModel, leafModel, fruitModel, seedModel, flowerModel } from './hand.js';
 import { MiniMap, markColor } from './minimap.js';
 import { hsl } from './boxes.js';
 import { Touch } from './touch.js';
@@ -15,7 +15,7 @@ import { Touch } from './touch.js';
 const VERSION = 3;       // 生成方法を変えたら上げる
 const PHOTO_RANGE = 20, WATER_RANGE = 11; // 水中のものは近づかないと写らない
 const SAVE_EVERY = 15;   // 自動保存の間隔（秒）
-const HINT_TIME = 180, HINT_WAIT = 600; // ヒント花火の表示時間と、次に打てるまでの時間（秒）
+const HINT_TIME = 180; // ヒント花火の印が見えている時間（秒）
 const FIRE_RISE = 1.4, FIRE_END = 6.2; // 花火が開くまでと、消えるまでの時間（秒）
 const MAX_FLAGS = 10, SPEAR = 4.4, SWORD = 3.5; // 旗の上限、武器の届く距離
 const $ = id => document.getElementById(id);
@@ -104,6 +104,7 @@ function loadWorld(index) {
   world.prepare(player.x, player.z);
   findView();
   world.setFlags(flagsHere());
+  world.setPowder(world.terrain.powders.filter(p => !(save.picked[index] || []).includes(p.id)));
   world.life.onFriend = befriend;
   map.setWorld(world);
   if (!index) save.held = 'camera';
@@ -237,6 +238,7 @@ const ITEMS = {
   leaf: { name: '葉っぱ', make: leafModel, text: '植物を刈りとると手に入ることがある。すっとするにおいがする。好物にする生き物が多い。' },
   fruit: { name: '果実', make: fruitModel, text: '植物を刈りとると手に入ることがある。あまい香りがする。好物にする生き物がいる。' },
   seed: { name: '種', make: seedModel, text: '植物を刈りとると手に入ることがある。小さな命がねむっている。好物にする生き物がいる。' },
+  powder: { name: '火薬', make: powderModel, tool: true, text: '洞窟の奥に落ちている。ヒント花火を1発打ち上げるのに1つ使う。' },
   flower: { name: '花', make: flowerModel, text: '植物を刈りとると手に入ることがある。つんでもしばらく色あせない。好物にする生き物は少ない。' },
 };
 // たおしたときに手に入るものと、その割合（%）。残りは「なし」
@@ -314,19 +316,32 @@ function toggleFlag() {
   persist();
 }
 
+// ---- 火薬 ----
+// 洞窟に落ちている火薬は、近づくと拾う。一度拾った場所には、もう出ない
+function pickPowder() {
+  const p = world.powders.find(q => Math.hypot(wrapDelta(q.x - player.x), wrapDelta(q.z - player.z)) < 1.5 && Math.abs(q.y - player.y) < 2.5);
+  if (!p) return;
+  world.takePowder(p);
+  (save.picked[save.current] ??= []).push(p.id);
+  save.items.powder++;
+  sound.fx('powder');
+  toast('火薬を手に入れた', `持っている数 ${save.items.powder}`, iconOf('powder'));
+  persist();
+}
+
 // ---- ヒント花火 ----
 const hintLeft = () => save.hint ? HINT_TIME - (save.play - save.hint.at) : 0;
-const hintWait = () => save.hint ? HINT_WAIT - (save.play - save.hint.at) : 0;
 const hintPoints = () => hintLeft() > 0 && save.hint.planet === save.current ? save.hint.points.filter(q => !found(save.current, q.i)) : [];
 const clockOf = s => `${Math.floor(Math.ceil(s) / 60)}:${String(Math.ceil(s) % 60).padStart(2, '0')}`;
 let fire = null;
 function firework() {
   const deny = (a, b) => { sound.fx('denied'); toast(a, b); };
   if (!save.current) return deny('地球では打ち上げられない', '星に着いてから使おう');
-  if (hintWait() > 0) return deny('花火はまだ準備中', `あと ${clockOf(hintWait())}`);
+  if (!save.items.powder) return deny('火薬がない', '洞窟の奥に落ちている');
   const { species } = planetOf(save.current), points = world.life.nearest(player.x, player.z).filter(q => !found(save.current, q.i));
   if (!points.length) return deny('この星の図鑑はもう埋まっている');
   const near = () => Math.round((Math.random() - .5) * 8); // だいたいの位置
+  save.items.powder--;
   save.hint = { planet: save.current, at: save.play, points: points.map(q => ({ i: q.i, x: q.x + near(), z: q.z + near(), animal: species[q.i].animal, color: markColor(species[q.i]) })) };
   persist();
   mode = 'fire'; keys.clear(); fingers.clear(); aimHeld = aimToggle = false;
@@ -364,7 +379,7 @@ let ticked = 0;
 function countHint() {
   const left = hintLeft(), n = Math.ceil(left);
   if (n > 0 && n <= 10 && n !== ticked && hintPoints().length) sound.fx('tick', n);
-  if (ticked === 1 && n <= 0) { sound.fx('hintend'); toast('地図の印が消えた', `次の花火まで ${clockOf(hintWait())}`); }
+  if (ticked === 1 && n <= 0) { sound.fx('hintend'); toast('地図の印が消えた', save.items.powder ? `火薬はあと ${save.items.powder}` : '火薬はもうない。洞窟でさがそう'); }
   ticked = n > 0 ? n : 0;
 }
 
@@ -411,7 +426,7 @@ function eat(a) {
 // 好物が分からない相手には、持ち物から選んであげてみる。好物でなければ受け取らない（減らない）
 let giveTo = null;
 function openGive(a) {
-  const own = Object.keys(ITEMS).filter(id => save.items[id]);
+  const own = Object.keys(ITEMS).filter(id => save.items[id] && !ITEMS[id].tool);
   if (!own.length) { sound.fx('denied'); return toast('あげられるものを持っていない', '生き物や植物から素材を集めよう'); }
   giveTo = a;
   mode = 'give'; release(); sound.fx('open');
@@ -696,7 +711,7 @@ function toTitle() {
   show('note', oldSave);
   if (save?.started) $('continue').textContent = `つづきから（${planetOf(save.current).info.name}）`;
 }
-const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, 0])), flags: {}, hint: null, keepSea: [], tastes: [] });
+const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, id === 'powder' ? 1 : 0])), flags: {}, hint: null, keepSea: [], tastes: [], picked: {} });
 let oldSave = false; // 今の版では読めない、前の版のセーブがある
 async function newGame() {
   if (busy) return;
@@ -783,9 +798,9 @@ function drawClock() {
   const T = save.clock, day = T < HALF_DAY, left = Math.ceil((HALF_DAY - T % HALF_DAY) / 60);
   const text = `${!day ? '夜' : T < 50 ? '朝' : T > HALF_DAY - 50 ? '夕方' : '昼'}　${day ? '夜' : '朝'}まで約${left}分`;
   if (text !== clockText) $('clock').textContent = clockText = text;
-  const shown = hintPoints().length ? hintLeft() : 0, note = !save.current ? '' : shown > 0 ? `地図の印 あと ${clockOf(shown)}` : hintWait() > 0 ? `花火の準備 あと ${clockOf(hintWait())}` : touch ? 'ヒント花火が使える' : 'H　ヒント花火が使える';
+  const shown = hintPoints().length ? hintLeft() : 0, note = !save.current ? '' : shown > 0 ? `地図の印 あと ${clockOf(shown)}` : !save.items.powder ? '火薬がない（洞窟にある）' : `${touch ? '' : 'H　'}ヒント花火　火薬 ${save.items.powder}`;
   if (note !== hintNote) { $('hint').textContent = hintNote = note; $('hint').className = shown > 0 ? shown <= 10 ? 'last' : 'on' : ''; }
-  const h = `${HELD[holding()]}${save.current ? `　素材 ${Object.keys(ITEMS).reduce((n, id) => n + save.items[id], 0)}` : ''}`;
+  const h = `${HELD[holding()]}${save.current ? `　素材 ${Object.keys(ITEMS).reduce((n, id) => n + (ITEMS[id].tool ? 0 : save.items[id]), 0)}` : ''}`;
   if (h !== heldText) $('held').textContent = heldText = h;
 }
 
@@ -839,6 +854,7 @@ function loop(now) {
       const on = (...k) => k.some(c => keys.has(c)) ? 1 : 0;
       player.update(dt, { f: on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') + fingers.f, s: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + fingers.s, jump: keys.has('Space') || fingers.jump, run: on('ShiftLeft', 'ShiftRight') || fingers.run }, aim);
       listen(dt, aim);
+      pickPowder();
       if (card && (cardLeft -= dt) <= 0) closeCard();
       if ((saveTimer += dt) > SAVE_EVERY) autosave();
     }
@@ -846,7 +862,7 @@ function loop(now) {
     camera.rotation.set(player.pitch, player.yaw, 0);
     inCave = world.terrain.inCave(player.x, player.y + EYE, player.z);
     world.update(mode === 'play' ? dt : 0, player.x, player.y + EYE, player.z, { y: player.y, yaw: player.yaw, aim, fast: Math.hypot(player.vx, player.vz) > 6 || strikeWait > 0, cave: inCave, armed: armed(), items: save.items });
-    map.draw(dt, player, { hints: hintPoints(), flags: flagsHere(), cave: inCave });
+    map.draw(dt, player, { hints: hintPoints(), flags: flagsHere(), powders: world.powders, cave: inCave });
     hand.update(dt, holding(), player.step, aim);
     const dx = wrapDelta(r.x - player.x), dz = wrapDelta(r.z - player.z);
     $('home').firstElementChild.style.transform = `rotate(${Math.atan2(dx, -dz) + player.yaw}rad)`;
@@ -882,7 +898,7 @@ try {
   // 深い水の種がサメかイルカに決まる前に撮影した星は、図鑑と食いちがわないよう元の種のままにする
   if (save && !save.keepSea) save.keepSea = Array.from({ length: save.visited }, (_, k) => k + 1).filter(p => finds.has(`${p}:8`));
   // アイテムが2種類だったころのセーブ。ヤクソウは葉っぱとして引き継ぐ
-  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; }
+  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; save.picked ??= {}; }
 } catch { save = null; }
 save ??= { ...blank(), clock: 120 };
 loadWorld(save.current);
