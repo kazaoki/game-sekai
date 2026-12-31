@@ -12,11 +12,12 @@ import { VIEW, bodyMat, glowMat } from './world.js';
 const N = SIZE * SIZE, RESPAWN = 600; // 倒されてから、別の場所にまた現れるまでの秒数
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), TINT = new THREE.Color();
 const FOLLOWERS = 4;
+const RUN = { land: 6.6, sky: 6.2, water: 3.7, cave: 5.8 }; // 逃げる速さ。主人公の走り（陸9、水中5.4）より遅くする
+const turn = (a, want, k) => a + Math.atan2(Math.sin(want - a), Math.cos(want - a)) * k;
+
 const SEND = 1.3; // 転送の光に包まれてから消えるまでの秒数
 // 転送中の姿：しばらく震え、細く長く引きのばされながら浮き上がる
 const sendShape = t => { const p = Math.min(1, Math.max(0, (t - .3) / .65)) ** 2; return { wide: 1 - p, tall: 1 + p * 2.2, lift: p * 1.6, shake: Math.sin(t * 70) * .05 * (1 - p) }; };
-const RUN = { land: 6.6, sky: 6.2, water: 3.7, cave: 5.8 }; // 逃げる速さ。主人公の走り（陸9、水中5.4）より遅くする
-const turn = (a, want, k) => a + Math.atan2(Math.sin(want - a), Math.cos(want - a)) * k;
 
 let tints = null; // 個体ごとの色のちがい
 const skins = () => tints ??= [[1, 1, 1], [1.12, 1.02, .92], [.92, 1.02, 1.12], [.82, .82, .84], [1.16, 1.14, 1.1], [1.1, .92, 1]].map(c => { const m = bodyMat.clone(); m.color.setRGB(...c); return m; });
@@ -201,6 +202,14 @@ export class Life {
       return false;
     });
   }
+  // 転送中の生き物は、その場で光に吸い上げられる
+  lifted(a, px, pz) {
+    const b = sendShape(a.sent);
+    a.g.visible = b.wide > .02;
+    a.g.position.set(px + wrapDelta(a.x - px), a.y + b.lift, pz + wrapDelta(a.z - pz));
+    a.g.rotation.z = b.shake * 3;
+    a.g.scale.set(a.sx * b.wide, a.sy * b.tall, a.sx * b.wide);
+  }
   revive(s, px, pz) {
     const far = s.pool.filter(p => Math.hypot(wrapDelta(p.x - px), wrapDelta(p.z - pz)) > 45);
     if (!far.length) return false;
@@ -221,7 +230,7 @@ export class Life {
     this.sending(dt, px, pz);
     if (!this.plantAt || Math.hypot(this.plantAt.x - px, this.plantAt.z - pz) > 3) this.drawPlants(px, pz);
     this.fans = this.animals.reduce((n, a) => n + (a.love && !a.dead), 0);
-    for (const a of this.animals) if (!a.dead) this.move(a, dt, px, py, pz, who);
+    for (const a of this.animals) if (!a.dead) a.sent == null ? this.move(a, dt, px, py, pz, who) : this.lifted(a, px, pz);
     this.hearts = this.hearts.filter(h => {
       if ((h.age += dt) > 1.8) { this.scene.remove(h.m); return false; }
       h.m.position.set(px + wrapDelta(h.a.x - px), h.a.y + h.a.height + .3 + h.age * .5, pz + wrapDelta(h.a.z - pz));
@@ -263,15 +272,6 @@ export class Life {
 
   move(a, dt, px, py, pz, who) {
     const t = this.t, k = a.def.t, fly = k.move === 'fly', wet = a.def.zone === 'water', dx = wrapDelta(px - a.x), dz = wrapDelta(pz - a.z), dist = Math.hypot(dx, dz);
-    if (a.sent != null) {
-      // 転送中はその場で光に吸い上げられる
-      const b = sendShape(a.sent);
-      a.g.visible = b.wide > .02;
-      a.g.position.set(px - dx, a.y + b.lift, pz - dz);
-      a.g.rotation.z = b.shake * 3;
-      a.g.scale.set(a.sx * b.wide, a.sy * b.tall, a.sx * b.wide);
-      return;
-    }
     a.t += dt; a.wait -= dt; a.tired -= dt; a.peek -= dt; a.bored -= dt; a.mull -= dt;
     // 立ち止まっているときの体の向き。ときどき気まぐれに変える
     if (a.mull <= 0) { a.idle = a.dir + (Math.random() - .5) * 3.4; a.mull = 1.5 + Math.random() * 3; }
