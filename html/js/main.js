@@ -15,6 +15,7 @@ const VERSION = 3;       // 生成方法を変えたら上げる
 const PHOTO_RANGE = 20, WATER_RANGE = 11; // 水中のものは近づかないと写らない
 const SAVE_EVERY = 15;   // 自動保存の間隔（秒）
 const HINT_TIME = 180, HINT_WAIT = 600; // ヒント花火の表示時間と、次に打てるまでの時間（秒）
+const FIRE_RISE = 1.4, FIRE_END = 6.2; // 花火が開くまでと、消えるまでの時間（秒）
 const MAX_FLAGS = 10, SPEAR = 4.4, SWORD = 3.5; // 旗の上限、武器の届く距離
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -316,23 +317,29 @@ function firework() {
   show('hud', false);
   world.prepare(world.terrain.rocket.x, world.terrain.rocket.z);
   sound.fx('firework');
-  fire = { t: 0, shots: [1.25, 1.95, 2.55] };
+  fire = { t: 0, lit: false };
 }
 function fireworkFrame(dt) {
   const r = world.terrain.rocket, fx = world.particles, f = fire;
   f.t += dt;
-  const rise = Math.min(1, f.t / 1.25), y = r.y + 8 + rise * 20;
-  if (f.t < 1.25) for (let i = 0; i < 3; i++) fx.emit({ x: r.x, y, z: r.z, vx: (Math.random() - .5), vy: -3, vz: (Math.random() - .5), life: .6, size: .22, color: hsl(42, 1, .65).multiplyScalar(1.3) });
-  while (f.shots.length && f.t >= f.shots[0]) {
-    const n = 3 - f.shots.length, at = { x: r.x + [0, -7, 7][n], y: r.y + [28, 24, 25][n], z: r.z + [0, 3, -3][n] }, h = [28, 175, 320][n];
-    f.shots.shift();
-    fx.burst(210, at, 12, i => ({ life: 1.3 + Math.random() * .8, size: .28, grav: 3.2, drag: 1.5, color: hsl(h + (i % 3) * 18, .95, i % 4 ? .6 : .85).multiplyScalar(1.25) }));
+  const rise = Math.min(1, f.t / FIRE_RISE), high = 1 - (1 - rise) ** 1.6, at = { x: r.x, y: r.y + 8 + high * 34, z: r.z };
+  if (rise < 1) for (let i = 0; i < 4; i++) fx.emit({ ...at, vx: Math.random() - .5, vy: -3, vz: Math.random() - .5, life: .7, size: .26, color: hsl(46, 1, .65).multiplyScalar(1.3) });
+  else if (!f.lit) {
+    f.lit = true;
+    // 空いっぱいに広がる大きな輪、中をうめる火花、ゆっくりしだれ落ちる芯
+    const spark = (life, size, grav, drag) => i => ({ life: life + Math.random() * 1.3, size: size * (.7 + Math.random() * .6), grav, drag, color: hsl(44 + (i % 3) * 5, 1, i % 5 ? .58 : .82).multiplyScalar(1.3) });
+    fx.burst(560, at, 66, spark(2.9, 1, 2.2, 1));
+    fx.burst(480, at, 40, spark(2.6, .8, 2.6, 1.1));
+    fx.burst(300, at, 16, spark(2.2, .55, 3, 1.2));
   }
-  watchRocket(20, 2.4);
-  camera.lookAt(r.x, r.y + 7 + Math.min(1, f.t / 1.1) * 12, r.z);
+  // 上がっている間はほのかに、開いた瞬間にいちばん明るく、消えるまでゆらめきながら照らす
+  const gone = Math.max(0, (f.t - FIRE_RISE) / (FIRE_END - FIRE_RISE));
+  world.flare = { ...at, power: f.lit ? Math.max(0, 1 - gone ** 1.8) * (.95 + Math.sin(f.t * 13) * .05) : .12 + rise * .18 };
+  watchRocket(40, 4);
+  camera.lookAt(r.x, r.y + 7 + Math.min(1, f.t / 1.1) * 17, r.z);
   world.update(dt, camera.position.x, camera.position.y, camera.position.z);
-  if (f.t < 4.2) return;
-  fire = null;
+  if (f.t < FIRE_END) return;
+  fire = world.flare = null;
   if (touch || document.pointerLockElement) { mode = 'play'; show('hud'); } else pause();
   const n = save.hint.points.length;
   toast(`${n}種の居場所が地図に出た`, `${HINT_TIME / 60}分間だけ見える`);
