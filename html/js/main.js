@@ -6,7 +6,7 @@ import { World, Portrait, HALF_DAY, VIEW } from './world.js';
 import { Player, EYE } from './player.js';
 import * as store from './store.js';
 import { Sound } from './audio.js';
-import { Hand, cameraModel, meatModel, herbModel } from './hand.js';
+import { Hand, cameraModel, meatModel, boneModel, leatherModel, leafModel, fruitModel, seedModel, flowerModel } from './hand.js';
 import { MiniMap, markColor } from './minimap.js';
 import { hsl } from './boxes.js';
 import { Touch } from './touch.js';
@@ -227,9 +227,21 @@ const armed = () => save.held === 'weapon';
 const holding = () => !armed() ? 'camera' : player.wet ? 'spear' : 'sword';
 const HELD = { camera: '転送カメラ', sword: '剣', spear: 'ヤリ' };
 const ITEMS = {
-  meat: { name: 'ニク', make: meatModel, text: '生き物をたおすと手に入る。ずっしりと重い。使い道はまだ分からない。' },
-  herb: { name: 'ヤクソウ', make: herbModel, text: '植物を刈りとると手に入る。すっとするにおいがする。使い道はまだ分からない。' },
+  meat: { name: '肉', make: meatModel, text: '生き物をたおすと手に入ることがある。ずっしりと重い。使い道はまだ分からない。' },
+  bone: { name: '骨', make: boneModel, text: '生き物をたおすと手に入ることがある。かたくて、たたくと澄んだ音がする。使い道はまだ分からない。' },
+  leather: { name: '革', make: leatherModel, text: '生き物をたおすと手に入ることがある。しなやかで丈夫。使い道はまだ分からない。' },
+  leaf: { name: '葉っぱ', make: leafModel, text: '植物を刈りとると手に入ることがある。すっとするにおいがする。使い道はまだ分からない。' },
+  fruit: { name: '果実', make: fruitModel, text: '植物を刈りとると手に入ることがある。あまい香りがする。使い道はまだ分からない。' },
+  seed: { name: '種', make: seedModel, text: '植物を刈りとると手に入ることがある。小さな命がねむっている。使い道はまだ分からない。' },
+  flower: { name: '花', make: flowerModel, text: '植物を刈りとると手に入ることがある。つんでもしばらく色あせない。使い道はまだ分からない。' },
 };
+// たおしたときに手に入るものと、その割合（%）。残りは「なし」
+const DROPS = { animal: { meat: 40, bone: 20, leather: 20 }, plant: { leaf: 40, seed: 20, fruit: 15, flower: 10 } };
+function dropOf(def) {
+  let n = Math.random() * 100;
+  for (const [id, rate] of Object.entries(DROPS[def.animal ? 'animal' : 'plant'])) if ((n -= rate) < 0) return id;
+  return null;
+}
 const iconOf = id => portrait.picture(`item:${id}`, ITEMS[id].make);
 
 function switchHand() {
@@ -264,7 +276,8 @@ function strike() {
   hpTimer = beaten ? 0 : 1.6;
   sound.fx(beaten ? 'beat' : 'hit', max);
   if (!beaten) return;
-  const id = hit.def.animal ? 'meat' : 'herb';
+  const id = dropOf(hit.def);
+  if (!id) return toast('何も手に入らなかった');
   save.items[id]++;
   toast(`${ITEMS[id].name}を手に入れた`, `持っている数 ${save.items[id]}`, iconOf(id));
   persist();
@@ -613,7 +626,7 @@ function toTitle() {
   show('note', oldSave);
   if (save?.started) $('continue').textContent = `つづきから（${planetOf(save.current).info.name}）`;
 }
-const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: { meat: 0, herb: 0 }, flags: {}, hint: null, keepSea: [] });
+const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, 0])), flags: {}, hint: null, keepSea: [] });
 let oldSave = false; // 今の版では読めない、前の版のセーブがある
 async function newGame() {
   if (busy) return;
@@ -702,7 +715,7 @@ function drawClock() {
   if (text !== clockText) $('clock').textContent = clockText = text;
   const shown = hintPoints().length ? hintLeft() : 0, note = !save.current ? '' : shown > 0 ? `地図の印 あと ${clockOf(shown)}` : hintWait() > 0 ? `花火の準備 あと ${clockOf(hintWait())}` : touch ? 'ヒント花火が使える' : 'H　ヒント花火が使える';
   if (note !== hintNote) { $('hint').textContent = hintNote = note; $('hint').className = shown > 0 ? shown <= 10 ? 'last' : 'on' : ''; }
-  const h = `${HELD[holding()]}${save.current ? '　ニク ' + save.items.meat + '　ヤクソウ ' + save.items.herb : ''}`;
+  const h = `${HELD[holding()]}${save.current ? `　素材 ${Object.keys(ITEMS).reduce((n, id) => n + save.items[id], 0)}` : ''}`;
   if (h !== heldText) $('held').textContent = heldText = h;
 }
 
@@ -796,6 +809,8 @@ try {
   if (save) for (const f of await store.loadFinds()) finds.set(f.id, f);
   // 深い水の種がサメかイルカに決まる前に撮影した星は、図鑑と食いちがわないよう元の種のままにする
   if (save && !save.keepSea) save.keepSea = Array.from({ length: save.visited }, (_, k) => k + 1).filter(p => finds.has(`${p}:8`));
+  // アイテムが2種類だったころのセーブ。ヤクソウは葉っぱとして引き継ぐ
+  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; }
 } catch { save = null; }
 save ??= { ...blank(), clock: 120 };
 loadWorld(save.current);
