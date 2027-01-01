@@ -157,6 +157,7 @@ function lockPointer() {
   try { $('view').requestPointerLock()?.catch?.(() => mode === 'play' && pause()); } catch { pause(); }
 }
 function release() {
+  if (fireAsk > 0) askFire(false);
   keys.clear(); aimHeld = aimToggle = false;
   fingers.clear(); closeCard();
   if (document.pointerLockElement) document.exitPointerLock();
@@ -346,12 +347,24 @@ const hintLeft = () => save.hint ? HINT_TIME - (save.play - save.hint.at) : 0;
 const hintPoints = () => hintLeft() > 0 && save.hint.planet === save.current ? save.hint.points.filter(q => !found(save.current, q.i)) : [];
 const clockOf = s => `${Math.floor(Math.ceil(s) / 60)}:${String(Math.ceil(s) % 60).padStart(2, '0')}`;
 let fire = null;
+// 打ち上げる前に確かめる。もう一度 H を押す（スマホはボタン）と打ち上がり、何もしなければ取り消す
+const ASK_TIME = 6;
+let fireAsk = 0;
+function askFire(on) {
+  fireAsk = on ? ASK_TIME : 0;
+  if (on) { $('ask-note').textContent = `火薬を1つ使う（いま ${save.items.powder}）`; sound.fx('open'); }
+  show('ask', on);
+}
+$('ask-yes').onclick = () => mode === 'play' && fireAsk > 0 && firework();
+$('ask-no').onclick = () => askFire(false);
 function firework() {
   const deny = (a, b) => { sound.fx('denied'); toast(a, b); };
   if (!save.current) return deny('地球では打ち上げられない', '星に着いてから使おう');
   if (!save.items.powder) return deny('火薬がない', '洞窟の奥に落ちている');
   const { species } = planetOf(save.current), points = world.life.nearest(player.x, player.z).filter(q => !found(save.current, q.i));
   if (!points.length) return deny('この星の図鑑はもう埋まっている');
+  if (fireAsk <= 0) return askFire(true);
+  askFire(false);
   const near = () => Math.round((Math.random() - .5) * 8); // だいたいの位置
   save.items.powder--;
   save.hint = { planet: save.current, at: save.play, points: points.map(q => ({ i: q.i, x: q.x + near(), z: q.z + near(), animal: species[q.i].animal, color: markColor(species[q.i]) })) };
@@ -868,6 +881,7 @@ function loop(now) {
       const on = (...k) => k.some(c => keys.has(c)) ? 1 : 0;
       player.update(dt, { f: on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') + fingers.f, s: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + fingers.s, jump: keys.has('Space') || fingers.jump, run: on('ShiftLeft', 'ShiftRight') || fingers.run }, aim);
       listen(dt, aim);
+      if (fireAsk > 0 && (fireAsk -= dt) <= 0) askFire(false);
       pickPowder();
       if (card && (cardLeft -= dt) <= 0) closeCard();
       if ((saveTimer += dt) > SAVE_EVERY) autosave();

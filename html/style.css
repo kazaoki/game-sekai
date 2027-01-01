@@ -53,6 +53,8 @@ kbd { font: inherit; font-size: 12px; padding: 1px 7px; margin: 0 5px 0 12px; bo
 @keyframes flash { from { opacity: .9; } to { opacity: 0; } }
 #fade { background: var(--night); opacity: 1; transition: opacity .6s; }
 #fade.clear { opacity: 0; }
+#ask { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); display: grid; gap: 4px; justify-items: center; padding: .6em 1.4em; border-radius: 8px; background: #0f1c26e0; text-align: center; white-space: nowrap; }
+#ask b { font-size: 18px; } #ask small { color: #ffd04a; } #ask .finger { display: flex; gap: 10px; margin-top: 4px; pointer-events: auto; }
 #skip { position: fixed; right: 24px; bottom: 24px; z-index: 5; opacity: .85; }
 .touch #skip { right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); }
 
