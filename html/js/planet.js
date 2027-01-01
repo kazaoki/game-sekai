@@ -255,10 +255,10 @@ export function buildTerrain(info, earthStage = 0) {
   const r = reachable(t, start);
   t.reach = r.seen; t.reachRatio = best.count / N;
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) t.trunk[cell(x + dx, z + dz)] = 12;
-  // 火薬：洞窟ごとに1つか2つ。奥の広間から順に、歩いて行ける床に置く
+  // 火薬：洞窟ごとに、あるかないか（0か1つ）。いちばん奥の広間から順に、歩いて行ける床をさがして置く
   t.powders = [];
   t.caves.forEach((cave, i) => {
-    const want = 1 + hash(info.seed, 21, i) % 2, used = [];
+    const want = hash(info.seed, 21, i) % 2, used = [];
     for (const room of [...cave.rooms].reverse()) {
       if (used.length >= want) break;
       let spot = null;
