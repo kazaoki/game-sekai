@@ -268,9 +268,22 @@ export function buildTerrain(info, earthStage = 0) {
       }
       if (spot === null) continue;
       used.push(spot);
-      t.powders.push({ id: `${i}-${used.length}`, x: spot % SIZE + .5, y: F[spot], z: ((spot / SIZE) | 0) + .5 });
+      t.powders.push({ id: `${i}-${used.length}`, kind: 'powder', x: spot % SIZE + .5, y: F[spot], z: ((spot / SIZE) | 0) + .5 });
     }
   });
+
+  // 地上に落ちているもの。歩いて行ける地面に、たがいに離して置く（地形づくりとは別の乱数を使う）
+  t.drops = [];
+  const scatter = (kind, count, gap, salt) => {
+    const pr = new Rng(hash(info.seed, salt)), mine = [];
+    for (let tries = 0; tries < 6000 && mine.length < count; tries++) {
+      const px = pr.int(0, SIZE - 1), pz = pr.int(0, SIZE - 1), c = cell(px, pz), far = q => Math.hypot(wrapDelta(q.x - px), wrapDelta(q.z - pz));
+      if (!r.seen[c] || K[c] || dry[c] || H[c] <= water || far(t.rocket) < 14 || mine.some(q => far(q) < gap) || t.drops.some(q => far(q) < 6)) continue;
+      mine.push({ id: `${kind[0]}${mine.length}`, kind, x: px + .5, y: H[c], z: pz + .5 });
+    }
+    t.drops.push(...mine);
+  };
+  if (info.biome) scatter('flag', 8, 34, 22);
 
   t.height = (x, z) => H[cell(x, z)];
   t.solid = (x, y, z) => { const c = cell(x, z); return y < H[c] && !(y >= F[c] && y < C[c]); };

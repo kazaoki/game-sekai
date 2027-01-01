@@ -105,6 +105,16 @@ export function powderModel() {
   g.ball(3, 21, 0, 1.5, 1.5, 1.5, fire);
   return { body: v.geometry(.045), glow: g.geometry(.045, [0, 0, 0], 1.4), limbs: [] };
 }
+export function flagItemModel() {
+  const v = new Vox(), g = new Vox(), cloth = hsl(14, .85, .56), light = hsl(30, .9, .7), pole = hsl(35, .3, .75);
+  // たたんで置かれた旗。先の玉が光る
+  v.line([0, 0, 0], [0, 22, 0], .7, .7, pole).ball(0, 0, 0, 3, 1.4, 3, hsl(30, .1, .4), (x, y) => y >= 0);
+  for (let x = 1; x < 12; x++) for (let y = 0; y < 8; y++) if (x < 10 || Math.abs(y - 3.5) > x - 10) v.set(x, 13 + y, Math.sin(x * .8) * 1.2, y === 3 || y === 4 ? light : cloth);
+  g.ball(0, 23.5, 0, 1.7, 1.7, 1.7, hsl(46, 1, .62));
+  return { body: v.geometry(.045), glow: g.geometry(.045, [0, 0, 0], 1.4), limbs: [] };
+}
+// 落ちているものの形
+export const PICKUP = { powder: powderModel, flag: flagItemModel };
 export function leafModel() {
   const v = new Vox(), c = hsl(115, .5, .4), pale = hsl(85, .5, .68);
   for (let y = -9; y <= 13; y++) {

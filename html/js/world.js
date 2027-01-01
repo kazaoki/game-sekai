@@ -7,7 +7,7 @@ import { Boxes, FACES, hsl } from './boxes.js';
 import { Vox } from './sculpt.js';
 import { Life } from './life.js';
 import { Particles } from './particles.js';
-import { powderModel } from './hand.js';
+import { PICKUP } from './hand.js';
 
 export const HALF_DAY = 300; // 昼と夜、それぞれの長さ（秒）
 const DUSK = 30;             // 明るさが移り変わる時間（秒）
@@ -178,7 +178,7 @@ export class World {
     this.particles = new Particles(this.scene);
     this.trash.push(this.particles);
     this.flags = [];
-    this.powders = [];
+    this.pickups = []; this.pickGeo = {};
     this.lamp = new THREE.PointLight(LAMP, 0, 26, 1); // 洞窟で足もとを照らす明かり
     this.scene.add(this.lamp);
     this.dim = 0;
@@ -284,15 +284,15 @@ export class World {
     this.flags = list.map((f, i) => { const m = new THREE.Mesh(flagModel(f.c), bodyMat); m.castShadow = true; m.rotation.y = i; this.scene.add(m); return { m, ...f }; });
   }
 
-  // 洞窟に落ちている火薬。list はまだ拾っていないもの
-  setPowder(list) {
-    this.powders.forEach(p => this.scene.remove(p.g));
-    if (list.length && !this.powderGeo) { this.powderGeo = powderModel(); this.trash.push(this.powderGeo.body, this.powderGeo.glow); }
-    this.powders = list.map(p => { const g = new THREE.Group(); g.add(new THREE.Mesh(this.powderGeo.body, bodyMat), new THREE.Mesh(this.powderGeo.glow, glowMat)); this.scene.add(g); return { ...p, g }; });
+  // 落ちているもの（洞窟の火薬、地上の旗など）。list はまだ拾っていないもの
+  setPickups(list) {
+    this.pickups.forEach(p => this.scene.remove(p.g));
+    const geo = kind => this.pickGeo[kind] ??= (() => { const m = PICKUP[kind](); this.trash.push(m.body); if (m.glow) this.trash.push(m.glow); return m; })();
+    this.pickups = list.map(p => { const g = new THREE.Group(), m = geo(p.kind); g.add(new THREE.Mesh(m.body, bodyMat)); if (m.glow) g.add(new THREE.Mesh(m.glow, glowMat)); this.scene.add(g); return { ...p, g }; });
   }
-  takePowder(p) {
+  takePickup(p) {
     this.scene.remove(p.g);
-    this.powders = this.powders.filter(q => q !== p);
+    this.pickups = this.pickups.filter(q => q !== p);
     this.particles.burst(26, { x: p.x, y: p.y + .6, z: p.z }, 3.4, i => ({ life: .5 + Math.random() * .5, size: .1, grav: 4, color: hsl(46, 1, i % 3 ? .6 : .85) }));
   }
 
@@ -360,7 +360,9 @@ export class World {
     this.light(px, py, pz);
     this.rocket.position.set(px + wrapDelta(t.rocket.x - px), t.rocket.y + this.rocketLift, pz + wrapDelta(t.rocket.z - pz));
     for (const f of this.flags) f.m.position.set(px + wrapDelta(f.x - px), f.y, pz + wrapDelta(f.z - pz));
-    for (const p of this.powders) {
+    for (const p of this.pickups) {
+      p.g.visible = Math.hypot(wrapDelta(p.x - px), wrapDelta(p.z - pz)) < VIEW.r;
+      if (!p.g.visible) continue;
       p.g.position.set(px + wrapDelta(p.x - px), p.y + .25 + Math.sin(this.time * 2 + p.x) * .1, pz + wrapDelta(p.z - pz));
       p.g.rotation.y = this.time * .9 + p.z;
       if (Math.random() < dt * 5) this.particles.emit({ x: p.x + (Math.random() - .5) * .5, y: p.y + 1.2, z: p.z + (Math.random() - .5) * .5, vy: .8 + Math.random(), life: .7, size: .06, color: hsl(46, 1, .7) });
