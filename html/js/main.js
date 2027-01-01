@@ -311,6 +311,13 @@ function openBag() {
 }
 $('bag-close').onclick = play;
 
+// ロケットのそばに戻る
+function goHome() {
+  world.particles.burst(20, { x: player.x, y: player.y + 1, z: player.z }, 3, { life: .5, size: .12, drag: 2, color: hsl(190, .6, .85) });
+  player.reset();
+  sound.fx('warp');
+}
+
 // ---- 旗 ----
 const flagsHere = () => (save.flags[save.current] ??= []);
 const flagNear = () => flagsHere().find(f => Math.hypot(wrapDelta(f.x - player.x), wrapDelta(f.z - player.z)) < 2.6 && Math.abs(f.y - player.y) < 3);
@@ -666,7 +673,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyN') { map.toggle(); sound.fx('click'); }
   if (e.code === 'KeyF' && !armed()) aimToggle = !aimToggle;
   if (e.code === 'KeyE') nearRocket() ? openTravel() : feed();
-  if (e.code === 'KeyR') player.reset();
+  if (e.code === 'KeyR') goHome();
 });
 
 // 指での操作。指で触れたら画面のボタンを出し、マウスを使ったら引っこめる
@@ -705,7 +712,7 @@ function drawPad() {
   show('b-sub', aim || !!save.current);
   $('b-act').classList.toggle('hot', aim);
 }
-$('back').onclick = () => { player.reset(); play(); };
+$('back').onclick = () => { goHome(); play(); };
 for (const b of document.querySelectorAll('.full')) {
   b.hidden = !document.fullscreenEnabled;
   b.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); };

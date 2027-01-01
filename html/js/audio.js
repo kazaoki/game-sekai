@@ -283,6 +283,7 @@ export class Sound {
   fx_beat() { this.tone({ f: 260, to: 60, len: .32, vol: .3 }); this.hiss({ f: 2400, to: 300, len: .35, vol: .3 }); [67, 74].forEach((n, i) => this.tone({ type: 'triangle', f: hz(n), at: .22 + i * .08, len: .3, vol: .12, wet: .3 })); }
   fx_feed() { for (let i = 0; i < 3; i++) this.hiss({ f: 520, to: 300, at: i * .15, len: .07, vol: .3 }); this.tone({ f: 620, to: 880, at: .5, len: .12, vol: .1 }); }
   fx_powder() { this.hiss({ f: 1800, to: 500, len: .12, vol: .3 }); [67, 74, 79].forEach((n, i) => this.tone({ type: 'triangle', f: hz(n), at: .08 + i * .07, len: .22, vol: .14, wet: .4 })); }
+  fx_warp() { this.hiss({ f: 500, to: 5200, q: 2, len: .32, vol: .3, attack: .18 }); this.tone({ f: 330, to: 1320, len: .3, vol: .1, attack: .1, wet: .5 }); this.tone({ type: 'triangle', f: 1568, at: .3, len: .35, vol: .12, wet: .6 }); }
   fx_friend() { [72, 76, 79, 84].forEach((n, i) => this.tone({ f: hz(n), at: i * .07, len: .3, vol: .13, wet: .4 })); }
   // 転送：うなりが高まり、光の粒がかけ上がって、最後にはじける
   fx_send() {
