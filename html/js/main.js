@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { planetInfo, wrapDelta, EARTH_GOAL } from './planet.js';
 import { planetSpecies, RARITY, TEMPER, FEEDS, needOf, hintText, zoneText } from './species.js';
-import { World, Portrait, HALF_DAY, VIEW } from './world.js';
+import { World, Portrait, HALF_DAY, VIEW, BOARD_SLOTS } from './world.js';
 import { FOLLOWERS } from './life.js';
 import { Player, EYE } from './player.js';
 import * as store from './store.js';
@@ -16,6 +16,7 @@ import { Pad } from './gamepad.js';
 
 const VERSION = 3;       // 生成方法を変えたら上げる
 const PHOTO_RANGE = 20, WATER_RANGE = 11; // 水中のものは近づかないと写らない
+const ALBUM = 16;        // 地球で撮った写真を残しておく枚数
 const SAVE_EVERY = 15;   // 自動保存の間隔（秒）
 const HINT_TIME = 180; // ヒント花火の印が見えている時間（秒）
 const FIRE_RISE = 1.4, FIRE_END = 6.2; // 花火が開くまでと、消えるまでの時間（秒）
@@ -39,7 +40,7 @@ const portrait = new Portrait(), hand = new Hand(camera), map = new MiniMap($('m
 const sound = new Sound();
 
 let mode = 'title';      // title / story / play / pause / book / bag / travel / cut / fire
-let save = null, finds = new Map(), world = null, player = null;
+let save = null, finds = new Map(), shots = [], world = null, player = null;
 let aimHeld = false, aimToggle = false, frame = { w: 0, h: 0 }, busy = false, bookPlanet = 1, bookPick = 0;
 const keys = new Set();
 let touch = false;       // 指で遊んでいるか
@@ -79,7 +80,7 @@ async function persist() {
 let saveTimer = 0;
 async function autosave() {
   saveTimer = 0;
-  if (busy || !save.started || !['play', 'pause', 'book', 'bag', 'give', 'cook', 'travel'].includes(mode)) return;
+  if (busy || !save.started || !['play', 'pause', 'book', 'bag', 'give', 'cook', 'board', 'travel'].includes(mode)) return;
   const r = v => Math.round(v * 100) / 100, p = player;
   const pos = { planet: save.current, x: r(p.x), y: r(p.y), z: r(p.z), yaw: r(p.yaw), pitch: r(p.pitch) };
   if (JSON.stringify(pos) === JSON.stringify(save.pos)) return;
@@ -107,6 +108,7 @@ function loadWorld(index) {
   findView();
   world.setFlags(flagsHere());
   world.setDishes(save.dishes);
+  world.setBoard(save.board.map(photoOf));
   world.setPickups([...world.terrain.powders, ...world.terrain.drops].filter(p => !(save.picked[index] || []).includes(p.id)));
   world.life.onFriend = befriend;
   map.setWorld(world);
@@ -151,12 +153,12 @@ function story(lines) {
 
 const fade = async clear => { $('fade').classList.toggle('clear', clear); await wait(620); };
 
-function play() {
-  for (const id of ['title', 'story', 'pause', 'travel', 'book', 'bag', 'give', 'cook']) show(id, false);
+function play(lock = true) {
+  for (const id of ['title', 'story', 'pause', 'travel', 'book', 'bag', 'give', 'cook', 'board']) show(id, false);
   show('hud');
   mode = 'play';
   sound.quiet(false);
-  lockPointer();
+  if (lock) lockPointer();
 }
 // マウスをつかめなくても探検には戻る。Esc で戻るときなど、ブラウザがマウスをつかませてくれないことがあるので、
 // ひとやすみには戻さず、クリックを待つ（クリックでつかみ直す）
@@ -165,12 +167,33 @@ function lockPointer() {
   const fail = () => { if (mode === 'play' && !document.pointerLockElement) show('relock'); };
   try { $('view').requestPointerLock()?.catch?.(fail); } catch { fail(); }
 }
+// Esc を1回押すと、ブラウザがマウスを放す知らせと、キーの知らせが別々に、順不同で届く。
+// ・放された知らせでひとやすみを出したあとに、同じ1回のキーが届いたら無視する（lostAt）
+// ・Esc で戻るときは、キーを離してからつかむ。押しているうちにつかむと、その Esc でまた放される（lockOnUp）
+// ・自分で放したときは、放された知らせが遅れて届いても、ひとやすみにしない（letGo）
+let lostAt = -1e9, lockOnUp = false, letGo = false;
+function unlockPointer() {
+  if (document.pointerLockElement) { letGo = true; document.exitPointerLock(); }
+}
+function onLockChange() {
+  if (document.pointerLockElement) {
+    show('relock', false);
+    if (!['play', 'cut', 'fire'].includes(mode)) unlockPointer(); // つかむ前に別の画面を開いていた
+    return;
+  }
+  const mine = letGo;
+  letGo = false;
+  if (!mine) lostAt = performance.now();
+  if (mode !== 'play' || touch || pad) return;
+  if (mine) lockPointer(); else pause(); // 自分で放してすぐ探検に戻っていたら、つかみ直す
+}
 function release() {
+  lockOnUp = false;
   if (fireAsk > 0) askFire(false);
   keys.clear(); aimHeld = aimToggle = false;
   show('relock', false);
   fingers.clear(); closeCard();
-  if (document.pointerLockElement) document.exitPointerLock();
+  unlockPointer();
 }
 function pause() { mode = 'pause'; release(); show('pause'); drawSound(); sound.quiet(true); autosave(); }
 
@@ -366,6 +389,45 @@ function cook(id) {
 $('dishes').onclick = e => { const li = e.target.closest('li'); if (li) cook(li.dataset.cook); };
 $('cook-close').onclick = play;
 
+// ---- 掲示ボード ----
+// 地球のロケットの横。これまでに撮った写真から3枚まで選んで貼る。save.board には、地球の写真は「e:番号」、星の写真は「星:種」で覚える
+const nearBoard = () => { const b = world.terrain.board; return !!b && Math.abs(wrapDelta(b.x - player.x)) < 3.3 && Math.abs(wrapDelta(b.z - player.z)) < 2.8 && Math.abs(player.y - b.y) < 2.5; };
+const shotKey = s => `e:${s.id}`;
+const photoOf = key => (key.startsWith('e:') ? shots.find(s => shotKey(s) === key) : finds.get(key))?.photo;
+let boardTab = 0;
+function openBoard() {
+  mode = 'board'; release(); autosave(); sound.fx('open');
+  boardTab = 0;
+  drawBoard();
+  show('board');
+}
+function drawBoard() {
+  const focus = document.activeElement?.dataset, kind = ['pin', 'tab', 'off'].find(k => focus?.[k]), was = kind && focus[kind], full = save.board.length >= BOARD_SLOTS;
+  $('board-count').textContent = `${save.board.length} / ${BOARD_SLOTS}`;
+  $('board-note').textContent = full ? '3枚とも掲示している。入れかえるときは、先に1枚はずす。' : '写真を選ぶと掲示する。もう一度選ぶとはずす。掲示している地球の写真は、16枚をこえても消えない。';
+  $('board-now').innerHTML = Array.from({ length: BOARD_SLOTS }, (_, i) => save.board[i] ? `<button data-off="${save.board[i]}" aria-label="${i + 1}枚目をはずす"><img src="${photoOf(save.board[i])}" alt=""></button>` : '<span></span>').join('');
+  const stars = Array.from({ length: save.visited }, (_, k) => k + 1).filter(countOf);
+  $('board-tabs').innerHTML = `<button data-tab="0" aria-pressed="${!boardTab}">地球 ${shots.length}</button>` + stars.map(p => `<button data-tab="${p}" aria-pressed="${p === boardTab}">${esc(planetOf(p).info.name)} ${countOf(p)}</button>`).join('');
+  const list = boardTab ? planetOf(boardTab).species.filter(d => found(boardTab, d.i)).map(d => ({ key: `${boardTab}:${d.i}`, name: d.name })) : [...shots].reverse().map(s => ({ key: shotKey(s), name: shotName(s) }));
+  $('board-grid').innerHTML = list.map(({ key, name }) => { const on = save.board.includes(key); return `<button data-pin="${key}" aria-pressed="${on}" class="${full && !on ? 'wait' : ''}"><img src="${photoOf(key)}" alt="">${esc(name)}${on ? '<b>掲示中</b>' : ''}</button>`; }).join('')
+    || '<p>地球で撮った写真は、まだない。カメラを構えて撮ってみよう。</p>';
+  // 描き直しても、キーやゲームパッドで選んでいた場所を保つ
+  if (kind) ($('board').querySelector(`[data-${kind}="${was}"]`) || $('board').querySelector(`[data-pin="${was}"]`))?.focus();
+}
+function pin(key) {
+  const at = save.board.indexOf(key);
+  if (at < 0 && save.board.length >= BOARD_SLOTS) return sound.fx('denied');
+  if (at < 0) { if (!photoOf(key)) return; save.board.push(key); sound.fx('flag'); } else { save.board.splice(at, 1); sound.fx('unflag'); }
+  world.setBoard(save.board.map(photoOf));
+  persist();
+  drawBoard();
+}
+$('board').onclick = e => {
+  const d = e.target.closest('button')?.dataset;
+  if (d?.tab) { boardTab = +d.tab; drawBoard(); $('board-grid').scrollTop = 0; } else if (d?.pin || d?.off) pin(d.pin || d.off);
+};
+$('board-close').onclick = play;
+
 // ロケットのそばに戻る
 function goHome() {
   world.particles.burst(20, { x: player.x, y: player.y + 1, z: player.z }, 3, { life: .5, size: .12, drag: 2, color: hsl(190, .6, .85) });
@@ -547,25 +609,30 @@ function befriend(a) {
 function openBook() {
   const pick = card; // 詳細を見ていた種があれば、そのページを開く
   mode = 'book'; release(); autosave(); sound.fx('open');
-  bookPlanet = pick?.from || save.current || Math.max(1, save.visited);
+  bookPlanet = pick?.from || save.current || save.visited; // 0 は地球の写真
   bookPick = pick?.i || 0;
   show('book');
   drawBook();
 }
 function drawBook() {
-  if (!save.visited) {
-    $('tabs').innerHTML = '';
-    $('grid').innerHTML = '<p style="grid-column:1/-1">まだ何も記録されていません。ロケットに乗って、最初の星へ出かけましょう。</p>';
-    $('detail').innerHTML = '';
-    return;
-  }
+  $('tabs').innerHTML = `<button data-p="0" aria-pressed="${!bookPlanet}">地球の写真 ${shots.length}/${ALBUM}</button>` + Array.from({ length: save.visited }, (_, k) => k + 1).map(p => `<button data-p="${p}" aria-pressed="${p === bookPlanet}">${esc(planetOf(p).info.name)} ${countOf(p)}/${totalOf(p)}</button>`).join('');
+  if (!bookPlanet) return drawAlbum();
   const { info, species } = planetOf(bookPlanet), pic = d => found(bookPlanet, d.i)?.photo || portrait.silhouette(`${save.seed}:${bookPlanet}:${d.i}`, d);
-  $('tabs').innerHTML = Array.from({ length: save.visited }, (_, k) => k + 1).map(p => `<button data-p="${p}" aria-pressed="${p === bookPlanet}">${esc(planetOf(p).info.name)} ${countOf(p)}/${totalOf(p)}</button>`).join('');
   $('grid').innerHTML = species.map(d => `<button data-s="${d.i}" aria-pressed="${d.i === bookPick}"><img src="${pic(d)}" alt="">${found(bookPlanet, d.i) ? esc(d.name) : '？？？'}</button>`).join('');
   const d = species[bookPick], f = found(bookPlanet, d.i);
   $('detail').innerHTML = `<img src="${pic(d)}" alt=""><h3>${f ? esc(d.name) : '？？？'}</h3>
     <dl><dt>分類</dt><dd>${zoneText(d)}</dd><dt>レア度</dt><dd>${RARITY[d.rarity]}</dd>${f && d.animal ? `<dt>性格</dt><dd>${TEMPER[d.t.temper]}</dd><dt>好物</dt><dd>${ITEMS[d.t.fav].name}（${FEEDS[d.t.temper]}回でなつく）</dd>` : ''}<dt>見つけた星</dt><dd>${esc(info.name)}（${info.label}）</dd>${f ? `<dt>発見した日</dt><dd>${new Date(f.at).toLocaleDateString('ja-JP')}</dd>` : ''}</dl>
     <p>${esc(f ? d.text : hintText(d))}</p>`;
+}
+// 地球で撮った写真。新しいものから並べる
+const shotName = s => s.who.length ? s.who[0].name : '風景';
+function drawAlbum() {
+  const list = [...shots].reverse(), s = list[bookPick];
+  $('grid').innerHTML = list.map((q, i) => `<button data-s="${i}" aria-pressed="${i === bookPick}"><img src="${q.photo}" alt="">${esc(shotName(q))}</button>`).join('')
+    || `<p style="grid-column:1/-1">地球で撮った写真が、ここに${ALBUM}枚まで残ります。${save.visited ? '' : '星の図鑑は、ロケットに乗って最初の星へ出かけると記録できます。'}</p>`;
+  $('detail').innerHTML = !s ? '' : `<img src="${s.photo}" alt=""><h3>${esc(shotName(s))}</h3>
+    <dl><dt>撮った日</dt><dd>${new Date(s.at).toLocaleDateString('ja-JP')}</dd>${s.who.length ? `<dt>写ったもの</dt><dd>${s.who.map(w => `${esc(w.name)}（${esc(planetOf(w.from).info.name)}）`).join('<br>')}</dd>` : ''}</dl>
+    <p>${save.board.includes(shotKey(s)) ? '掲示ボードに貼っている。はずすまで消えない。' : `${ALBUM}枚をこえると、古い写真から消える。`}</p>`;
 }
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { bookPlanet = +b.dataset.p; bookPick = 0; drawBook(); } };
 $('grid').onclick = e => { const b = e.target.closest('button'); if (b) { bookPick = +b.dataset.s; drawBook(); } };
@@ -624,11 +691,19 @@ function openCard(def, photo, others) {
     <dl><dt>ふるさと</dt><dd><b>${esc(info.name)}</b>${from ? `（${info.label}）` : ''}</dd><dt>分類</dt><dd>${zoneText(def)}</dd>${from ? `<dt>レア度</dt><dd>${RARITY[def.rarity]}</dd>` : ''}${def.animal ? `<dt>性格</dt><dd>${TEMPER[def.t.temper]}</dd><dt>好物</dt><dd>${ITEMS[def.t.fav].name}</dd>` : ''}${f ? `<dt>発見した日</dt><dd>${new Date(f.at).toLocaleDateString('ja-JP')}</dd>` : ''}</dl>
     <p>${esc(from ? def.text : '地球に自力で芽生えた木。星々から命が届くたびに、数を増やしている。')}</p>
     ${others.length ? `<p class="also">いっしょに写ったもの：${others.map(d => `${esc(d.name)}（${esc(planetOf(d.from || 0).info.name)}）`).join('、')}</p>` : ''}
+    <p class="also">図鑑の「地球の写真」に保管した（${shots.length} / ${ALBUM}）</p>
     ${from ? `<small>${touch ? 'タップで図鑑を開く' : '<kbd>Tab</kbd>図鑑で見る'}</small>` : ''}</div>`;
   $('card').scrollTop = 0;
   show('card');
 }
 function closeCard() { card = null; show('card', false); }
+
+// 地球で撮った写真を残す。いっぱいなら、掲示していないもののうち古いものから消す
+async function keepShot(photo, who) {
+  shots.push({ id: (shots.at(-1)?.id || 0) + 1, at: Date.now(), photo, who });
+  while (shots.length > ALBUM) shots.splice(shots.findIndex(s => !save.board.includes(shotKey(s))), 1);
+  try { await store.putShots(shots); } catch { toast('写真を保存できませんでした', 'ブラウザの空き容量を確認してください'); }
+}
 
 async function shoot() {
   camera.updateMatrixWorld();
@@ -645,9 +720,9 @@ async function shoot() {
   // 主役（いちばん中央に近い種）は写真全体、ほかの種はその周りを切り抜く
   const off = m => Math.hypot(m.sx - innerWidth / 2, m.sy - innerHeight / 2);
   const star = hits.reduce((a, b) => !a || off(b) < off(a) ? b : a, null);
-  const develop = m => {
-    const h = m === star ? frame.h : Math.min(frame.h, Math.max(frame.h * .3, m.px * 1.7)), w = h * 4 / 3;
-    const x = Math.min(frame.w - w, Math.max(0, m.sx - fx - w / 2)), y = Math.min(frame.h - h, Math.max(0, m.sy - fy - h / 2));
+  const develop = m => { // m がなければ（何も写っていない風景）写真全体
+    const h = !m || m === star ? frame.h : Math.min(frame.h, Math.max(frame.h * .3, m.px * 1.7)), w = h * 4 / 3;
+    const x = m ? Math.min(frame.w - w, Math.max(0, m.sx - fx - w / 2)) : 0, y = m ? Math.min(frame.h - h, Math.max(0, m.sy - fy - h / 2)) : 0;
     const c = document.createElement('canvas');
     c.width = 480; c.height = 360;
     c.getContext('2d').drawImage(full, x * k, y * k, w * k, h * k, 0, 0, 480, 360);
@@ -655,14 +730,19 @@ async function shoot() {
   };
   $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on');
   sound.fx('shutter');
-  if (!hits.length) sound.fx('miss');
-  if (!planet) closeCard();
-  if (!hits.length) return toast(planet ? '何も写っていなかった' : '生き物や植物は写っていなかった', planet || stageNow() ? 'もっと近づいてみよう' : '今の地球には、まだ何もいない');
-  if (!planet) { // 地球では、写した種のふるさとと詳しい情報を見せる
-    sound.fx('retake', star.def.rarity);
-    if (touch) aimToggle = false;
-    return openCard(star.def, develop(star), hits.filter(m => m !== star).map(m => m.def));
+  if (!planet) { // 地球では、写真を保管して、写した種のふるさとと詳しい情報を見せる
+    closeCard();
+    const photo = develop(star), others = hits.filter(m => m !== star).map(m => m.def);
+    const kept = keepShot(photo, (star ? [star.def, ...others] : []).map(d => ({ name: d.name, from: d.from || 0 })));
+    if (!star) toast('風景を撮った', `図鑑の「地球の写真」に保管した（${shots.length} / ${ALBUM}）`, photo);
+    else {
+      sound.fx('retake', star.def.rarity);
+      if (touch) aimToggle = false;
+      openCard(star.def, photo, others);
+    }
+    return kept;
   }
+  if (!hits.length) { sound.fx('miss'); return toast('何も写っていなかった', 'もっと近づいてみよう'); }
 
   const before = cleared(planet), jobs = [];
   const fresh = hits.filter(m => !found(planet, m.def.i)).map(m => m.def.rarity);
@@ -687,6 +767,8 @@ async function shoot() {
 }
 
 // ---- 入力 ----
+// そばにある、使えるもの。[キー, 画面に出す文, すること]
+const spot = () => nearTable() ? ['E', '料理する', openCook] : nearBoard() ? ['E', '写真を掲示する', openBoard] : nearRocket() ? ['E', 'ロケットに乗る', openTravel] : flagNear() ? ['T', '旗を抜く', toggleFlag] : null;
 const nearRocket = () => { const r = world.terrain.rocket; return Math.hypot(wrapDelta(r.x - player.x), wrapDelta(r.z - player.z)) < 4.6; };
 
 for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(type, () => sound.unlock(), true);
@@ -711,14 +793,18 @@ addEventListener('keydown', e => {
   if (e.code === 'Tab' && ['play', 'book', 'bag', 'travel', 'pause', 'fire'].includes(mode)) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'KeyM') return toggleMute();
-  if (mode === 'book' && (e.code === 'Tab' || e.code === 'Escape')) { sound.fx('close'); return play(); }
-  if (mode === 'bag' && ['KeyI', 'Escape', 'Tab'].includes(e.code)) { sound.fx('close'); return play(); }
-  if (['give', 'cook'].includes(mode) && ['KeyE', 'Escape'].includes(e.code)) { sound.fx('close'); return play(); }
-  if (mode === 'travel' && e.code === 'Escape') return play();
-  if (mode === 'pause' && e.code === 'Escape') return play();
+  if (e.code === 'Escape') {
+    if (e.timeStamp <= lostAt + 50) return; // ひとやすみを出したのと同じ1回
+    if (['book', 'bag', 'give', 'cook', 'board', 'travel', 'pause'].includes(mode)) {
+      if (!['travel', 'pause'].includes(mode)) sound.fx('close');
+      play(false);
+      lockOnUp = true;
+    } else if (mode === 'play' && !document.pointerLockElement && !touch) pause(); // マウスをつかんでいないときの Esc
+    return;
+  }
+  if (mode === 'book' && e.code === 'Tab' || mode === 'bag' && ['KeyI', 'Tab'].includes(e.code) || ['give', 'cook', 'board'].includes(mode) && e.code === 'KeyE') { sound.fx('close'); return play(); }
   if (mode === 'cut' && ['Space', 'Enter'].includes(e.code)) { e.preventDefault(); return skipCut(); }
   if (mode !== 'play') return;
-  if (e.code === 'Escape' && !document.pointerLockElement && !touch) return pause(); // マウスをつかんでいないときの Esc
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyF' && aiming()) return shoot(); // 右クリックと左クリックを同時に押せない人のために
   keys.add(e.code);
@@ -728,7 +814,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyT') toggleFlag();
   if (e.code === 'KeyH') firework();
   if (e.code === 'KeyN') { map.toggle(); sound.fx('click'); }
-  if (e.code === 'KeyE') nearTable() ? openCook() : nearRocket() ? openTravel() : feed();
+  if (e.code === 'KeyE') { const s = spot(); s?.[0] === 'E' ? s[2]() : feed(); }
   if (e.code === 'KeyR') goHome();
 });
 
@@ -743,7 +829,7 @@ const ACTS = {
   sub: () => aiming() ? aimToggle = false : switchHand(),
   book: openBook, bag: openBag, fire: firework, flag: toggleFlag, pause,
   map: () => { map.toggle(); sound.fx('click'); },
-  prompt: () => nearTable() ? openCook() : nearRocket() ? openTravel() : flagNear() ? toggleFlag() : feed(),
+  prompt: () => (spot()?.[2] || feed)(),
 };
 const fingers = new Touch($('view'), $('pad'), $('stick'), [$('map'), $('prompt'), $('card')], { look: (dx, dy) => mode === 'play' && look(dx, dy, .0052), act: name => mode === 'play' && ACTS[name]() });
 function setTouch(on) {
@@ -751,7 +837,7 @@ function setTouch(on) {
   touch = on;
   document.body.classList.toggle('touch', on);
   promptText = hintNote = null;
-  if (on && document.pointerLockElement) document.exitPointerLock(); // マウスで始めて、途中から指に変えたとき
+  if (on) unlockPointer(); // マウスで始めて、途中から指に変えたとき
   if (on && !quality) setQuality(1);
   if (!on) { fingers.clear(); setQuality(0); }
 }
@@ -769,7 +855,7 @@ function setPad(on) {
   document.body.classList.toggle('pad', on);
   promptText = hintNote = null;
   if (on) setTouch(false);
-  if (on && document.pointerLockElement) document.exitPointerLock();
+  if (on) unlockPointer();
 }
 for (const type of ['mousedown', 'keydown', 'touchstart']) addEventListener(type, e => e.isTrusted !== false && setPad(false), true);
 // 開いている画面の、選べるもの
@@ -779,7 +865,7 @@ function choices() {
 }
 function padBack() {
   if (mode === 'title') return show('confirm', false);
-  if (['book', 'bag', 'give', 'cook', 'travel', 'pause'].includes(mode)) { sound.fx('close'); play(); }
+  if (['book', 'bag', 'give', 'cook', 'board', 'travel', 'pause'].includes(mode)) { sound.fx('close'); play(); }
 }
 function padMenu(g, dt) {
   const list = choices(), at = list.indexOf(document.activeElement), tilt = Math.abs(g.ly) > Math.abs(g.lx) ? g.ly : g.lx;
@@ -810,8 +896,8 @@ function padFrame(dt) {
   if (h[8]) pause();
   else if (h[9]) openBag();
   else if (h[12]) openBook();
-  // X：構えていれば撮影。ロケット・テーブル・旗のそばではその操作。武器を持っていれば攻撃、カメラなら好物をあげる
-  else if (h[2]) aiming() ? shoot() : nearTable() || nearRocket() || flagNear() ? ACTS.prompt() : armed() ? strike() : feed();
+  // X：構えていれば撮影。ロケット・テーブル・掲示ボード・旗のそばではその操作。武器を持っていれば攻撃、カメラなら好物をあげる
+  else if (h[2]) aiming() ? shoot() : spot() ? ACTS.prompt() : armed() ? strike() : feed();
   else if (h[3]) firework();
   else if (h[4]) switchHand('weapon');
   else if (h[5]) switchHand('camera');
@@ -837,7 +923,10 @@ for (const b of document.querySelectorAll('.full')) {
   b.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); };
 }
 
-addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('keyup', e => {
+  keys.delete(e.code);
+  if (e.code === 'Escape' && lockOnUp) { lockOnUp = false; if (mode === 'play') lockPointer(); }
+});
 addEventListener('blur', () => { keys.clear(); fingers.clear(); aimHeld = false; });
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('mousedown', e => {
@@ -851,8 +940,8 @@ addEventListener('mousemove', e => {
   if (mode !== 'play' || !document.pointerLockElement || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
   look(e.movementX, e.movementY, .0022);
 });
-document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) show('relock', false); else if (mode === 'play' && !touch && !pad) pause(); });
-$('resume').onclick = play;
+document.addEventListener('pointerlockchange', onLockChange);
+$('resume').onclick = () => play();
 $('to-title').onclick = () => { show('pause', false); toTitle(); };
 
 // ---- タイトル ----
@@ -864,13 +953,13 @@ function toTitle() {
   show('note', oldSave);
   if (save?.started) $('continue').textContent = `つづきから（${planetOf(save.current).info.name}）`;
 }
-const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, { powder: 1, flag: 3 }[id] || 0])), flags: {}, hint: null, keepSea: [], tastes: [], dishes: [], picked: {}, seen: {} });
+const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, { powder: 1, flag: 3 }[id] || 0])), flags: {}, hint: null, keepSea: [], tastes: [], dishes: [], board: [], picked: {}, seen: {} });
 let oldSave = false; // 今の版では読めない、前の版のセーブがある
 async function newGame() {
   if (busy) return;
   busy = true;
-  try { await store.clearFinds(); } catch { /* 消せなくても新しい記録で上書きされる */ }
-  finds = new Map();
+  try { await store.clearFinds(); await store.putShots([]); } catch { /* 消せなくても新しい記録で上書きされる */ }
+  finds = new Map(); shots = [];
   oldSave = false;
   met.clear();
   save = { ...blank(), seed: crypto.getRandomValues(new Uint32Array(1))[0], started: true };
@@ -1023,9 +1112,8 @@ function loop(now) {
     $('home').firstElementChild.style.transform = `rotate(${Math.atan2(dx, -dz) + player.yaw}rad)`;
     $('home').lastElementChild.textContent = `ロケット ${Math.round(Math.hypot(dx, dz))}m`;
     drawClock();
-    const table = nearTable(), near = !table && nearRocket(), flag = !table && !near && flagNear();
-    const pet = !table && !near && !flag && !(pad && armed()) && !aim && mode === 'play' && feedTarget();
-    const [key, say] = table ? ['E', '料理する'] : near ? ['E', 'ロケットに乗る'] : flag ? ['T', '旗を抜く'] : pet ? feedSay(pet) : ['', ''];
+    const here = spot(), pet = !here && !(pad && armed()) && !aim && mode === 'play' && feedTarget();
+    const [key, say] = here || (pet ? feedSay(pet) : ['', '']);
     show('prompt', !!say && !aim);
     const html = `${touch || !key ? '' : `<kbd>${pad ? PAD_KEY[key] : key}</kbd>`}${say}`;
     if (say && html !== promptText) $('prompt').innerHTML = promptText = html;
@@ -1049,15 +1137,15 @@ await store.openStore();
 try {
   save = await store.loadSave();
   if (save && save.version !== VERSION) { oldSave = !!save.started; save = null; } // 前の版の星は作り直せない
-  if (save) for (const f of await store.loadFinds()) finds.set(f.id, f);
+  if (save) { for (const f of await store.loadFinds()) finds.set(f.id, f); shots = await store.loadShots(); }
   // 深い水の種がサメかイルカに決まる前に撮影した星は、図鑑と食いちがわないよう元の種のままにする
   if (save && !save.keepSea) save.keepSea = Array.from({ length: save.visited }, (_, k) => k + 1).filter(p => finds.has(`${p}:8`));
   // アイテムが2種類だったころのセーブ。ヤクソウは葉っぱとして引き継ぐ
-  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; save.dishes ??= []; save.picked ??= {}; save.seen ??= {}; }
+  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; save.dishes ??= []; save.board = (save.board || []).filter(photoOf); save.picked ??= {}; save.seen ??= {}; }
 } catch { save = null; }
 save ??= { ...blank(), clock: 120 };
 loadWorld(save.current);
 toTitle();
 requestAnimationFrame(loop);
 fade(true);
-if (new URLSearchParams(location.search).has('debug')) window.game = { get world() { return world; }, get player() { return player; }, get save() { return save; }, get mode() { return mode; }, get finds() { return finds; }, inFrame, camera, sound, map, hand, renderer, strike, fingers, setQuality, get quality() { return quality; } };
+if (new URLSearchParams(location.search).has('debug')) window.game = { get world() { return world; }, get player() { return player; }, get save() { return save; }, get mode() { return mode; }, get finds() { return finds; }, get shots() { return shots; }, shoot, inFrame, camera, sound, map, hand, renderer, strike, fingers, setQuality, get quality() { return quality; } };
