@@ -16,6 +16,7 @@ import { Pad } from './gamepad.js';
 
 const VERSION = 3;       // 生成方法を変えたら上げる
 const PHOTO_RANGE = 20, WATER_RANGE = 11; // 水中のものは近づかないと写らない
+const ALBUM = 16;        // 地球で撮った写真を残しておく枚数
 const SAVE_EVERY = 15;   // 自動保存の間隔（秒）
 const HINT_TIME = 180; // ヒント花火の印が見えている時間（秒）
 const FIRE_RISE = 1.4, FIRE_END = 6.2; // 花火が開くまでと、消えるまでの時間（秒）
@@ -39,7 +40,7 @@ const portrait = new Portrait(), hand = new Hand(camera), map = new MiniMap($('m
 const sound = new Sound();
 
 let mode = 'title';      // title / story / play / pause / book / bag / travel / cut / fire
-let save = null, finds = new Map(), world = null, player = null;
+let save = null, finds = new Map(), shots = [], world = null, player = null;
 let aimHeld = false, aimToggle = false, frame = { w: 0, h: 0 }, busy = false, bookPlanet = 1, bookPick = 0;
 const keys = new Set();
 let touch = false;       // 指で遊んでいるか
@@ -547,25 +548,30 @@ function befriend(a) {
 function openBook() {
   const pick = card; // 詳細を見ていた種があれば、そのページを開く
   mode = 'book'; release(); autosave(); sound.fx('open');
-  bookPlanet = pick?.from || save.current || Math.max(1, save.visited);
+  bookPlanet = pick?.from || save.current || save.visited; // 0 は地球の写真
   bookPick = pick?.i || 0;
   show('book');
   drawBook();
 }
 function drawBook() {
-  if (!save.visited) {
-    $('tabs').innerHTML = '';
-    $('grid').innerHTML = '<p style="grid-column:1/-1">まだ何も記録されていません。ロケットに乗って、最初の星へ出かけましょう。</p>';
-    $('detail').innerHTML = '';
-    return;
-  }
+  $('tabs').innerHTML = `<button data-p="0" aria-pressed="${!bookPlanet}">地球の写真 ${shots.length}/${ALBUM}</button>` + Array.from({ length: save.visited }, (_, k) => k + 1).map(p => `<button data-p="${p}" aria-pressed="${p === bookPlanet}">${esc(planetOf(p).info.name)} ${countOf(p)}/${totalOf(p)}</button>`).join('');
+  if (!bookPlanet) return drawAlbum();
   const { info, species } = planetOf(bookPlanet), pic = d => found(bookPlanet, d.i)?.photo || portrait.silhouette(`${save.seed}:${bookPlanet}:${d.i}`, d);
-  $('tabs').innerHTML = Array.from({ length: save.visited }, (_, k) => k + 1).map(p => `<button data-p="${p}" aria-pressed="${p === bookPlanet}">${esc(planetOf(p).info.name)} ${countOf(p)}/${totalOf(p)}</button>`).join('');
   $('grid').innerHTML = species.map(d => `<button data-s="${d.i}" aria-pressed="${d.i === bookPick}"><img src="${pic(d)}" alt="">${found(bookPlanet, d.i) ? esc(d.name) : '？？？'}</button>`).join('');
   const d = species[bookPick], f = found(bookPlanet, d.i);
   $('detail').innerHTML = `<img src="${pic(d)}" alt=""><h3>${f ? esc(d.name) : '？？？'}</h3>
     <dl><dt>分類</dt><dd>${zoneText(d)}</dd><dt>レア度</dt><dd>${RARITY[d.rarity]}</dd>${f && d.animal ? `<dt>性格</dt><dd>${TEMPER[d.t.temper]}</dd><dt>好物</dt><dd>${ITEMS[d.t.fav].name}（${FEEDS[d.t.temper]}回でなつく）</dd>` : ''}<dt>見つけた星</dt><dd>${esc(info.name)}（${info.label}）</dd>${f ? `<dt>発見した日</dt><dd>${new Date(f.at).toLocaleDateString('ja-JP')}</dd>` : ''}</dl>
     <p>${esc(f ? d.text : hintText(d))}</p>`;
+}
+// 地球で撮った写真。新しいものから並べる
+const shotName = s => s.who.length ? s.who[0].name : '風景';
+function drawAlbum() {
+  const list = [...shots].reverse(), s = list[bookPick];
+  $('grid').innerHTML = list.map((q, i) => `<button data-s="${i}" aria-pressed="${i === bookPick}"><img src="${q.photo}" alt="">${esc(shotName(q))}</button>`).join('')
+    || `<p style="grid-column:1/-1">地球で撮った写真が、ここに${ALBUM}枚まで残ります。${save.visited ? '' : '星の図鑑は、ロケットに乗って最初の星へ出かけると記録できます。'}</p>`;
+  $('detail').innerHTML = !s ? '' : `<img src="${s.photo}" alt=""><h3>${esc(shotName(s))}</h3>
+    <dl><dt>撮った日</dt><dd>${new Date(s.at).toLocaleDateString('ja-JP')}</dd>${s.who.length ? `<dt>写ったもの</dt><dd>${s.who.map(w => `${esc(w.name)}（${esc(planetOf(w.from).info.name)}）`).join('<br>')}</dd>` : ''}</dl>
+    <p>${ALBUM}枚をこえると、古い写真から消える。</p>`;
 }
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { bookPlanet = +b.dataset.p; bookPick = 0; drawBook(); } };
 $('grid').onclick = e => { const b = e.target.closest('button'); if (b) { bookPick = +b.dataset.s; drawBook(); } };
@@ -624,11 +630,19 @@ function openCard(def, photo, others) {
     <dl><dt>ふるさと</dt><dd><b>${esc(info.name)}</b>${from ? `（${info.label}）` : ''}</dd><dt>分類</dt><dd>${zoneText(def)}</dd>${from ? `<dt>レア度</dt><dd>${RARITY[def.rarity]}</dd>` : ''}${def.animal ? `<dt>性格</dt><dd>${TEMPER[def.t.temper]}</dd><dt>好物</dt><dd>${ITEMS[def.t.fav].name}</dd>` : ''}${f ? `<dt>発見した日</dt><dd>${new Date(f.at).toLocaleDateString('ja-JP')}</dd>` : ''}</dl>
     <p>${esc(from ? def.text : '地球に自力で芽生えた木。星々から命が届くたびに、数を増やしている。')}</p>
     ${others.length ? `<p class="also">いっしょに写ったもの：${others.map(d => `${esc(d.name)}（${esc(planetOf(d.from || 0).info.name)}）`).join('、')}</p>` : ''}
+    <p class="also">図鑑の「地球の写真」に保管した（${shots.length} / ${ALBUM}）</p>
     ${from ? `<small>${touch ? 'タップで図鑑を開く' : '<kbd>Tab</kbd>図鑑で見る'}</small>` : ''}</div>`;
   $('card').scrollTop = 0;
   show('card');
 }
 function closeCard() { card = null; show('card', false); }
+
+// 地球で撮った写真を残す。いっぱいなら、古いものから消す
+async function keepShot(photo, who) {
+  shots.push({ id: (shots.at(-1)?.id || 0) + 1, at: Date.now(), photo, who });
+  while (shots.length > ALBUM) shots.shift();
+  try { await store.putShots(shots); } catch { toast('写真を保存できませんでした', 'ブラウザの空き容量を確認してください'); }
+}
 
 async function shoot() {
   camera.updateMatrixWorld();
@@ -645,9 +659,9 @@ async function shoot() {
   // 主役（いちばん中央に近い種）は写真全体、ほかの種はその周りを切り抜く
   const off = m => Math.hypot(m.sx - innerWidth / 2, m.sy - innerHeight / 2);
   const star = hits.reduce((a, b) => !a || off(b) < off(a) ? b : a, null);
-  const develop = m => {
-    const h = m === star ? frame.h : Math.min(frame.h, Math.max(frame.h * .3, m.px * 1.7)), w = h * 4 / 3;
-    const x = Math.min(frame.w - w, Math.max(0, m.sx - fx - w / 2)), y = Math.min(frame.h - h, Math.max(0, m.sy - fy - h / 2));
+  const develop = m => { // m がなければ（何も写っていない風景）写真全体
+    const h = !m || m === star ? frame.h : Math.min(frame.h, Math.max(frame.h * .3, m.px * 1.7)), w = h * 4 / 3;
+    const x = m ? Math.min(frame.w - w, Math.max(0, m.sx - fx - w / 2)) : 0, y = m ? Math.min(frame.h - h, Math.max(0, m.sy - fy - h / 2)) : 0;
     const c = document.createElement('canvas');
     c.width = 480; c.height = 360;
     c.getContext('2d').drawImage(full, x * k, y * k, w * k, h * k, 0, 0, 480, 360);
@@ -655,14 +669,19 @@ async function shoot() {
   };
   $('flash').classList.remove('on'); void $('flash').offsetWidth; $('flash').classList.add('on');
   sound.fx('shutter');
-  if (!hits.length) sound.fx('miss');
-  if (!planet) closeCard();
-  if (!hits.length) return toast(planet ? '何も写っていなかった' : '生き物や植物は写っていなかった', planet || stageNow() ? 'もっと近づいてみよう' : '今の地球には、まだ何もいない');
-  if (!planet) { // 地球では、写した種のふるさとと詳しい情報を見せる
-    sound.fx('retake', star.def.rarity);
-    if (touch) aimToggle = false;
-    return openCard(star.def, develop(star), hits.filter(m => m !== star).map(m => m.def));
+  if (!planet) { // 地球では、写真を保管して、写した種のふるさとと詳しい情報を見せる
+    closeCard();
+    const photo = develop(star), others = hits.filter(m => m !== star).map(m => m.def);
+    const kept = keepShot(photo, (star ? [star.def, ...others] : []).map(d => ({ name: d.name, from: d.from || 0 })));
+    if (!star) toast('風景を撮った', `図鑑の「地球の写真」に保管した（${shots.length} / ${ALBUM}）`, photo);
+    else {
+      sound.fx('retake', star.def.rarity);
+      if (touch) aimToggle = false;
+      openCard(star.def, photo, others);
+    }
+    return kept;
   }
+  if (!hits.length) { sound.fx('miss'); return toast('何も写っていなかった', 'もっと近づいてみよう'); }
 
   const before = cleared(planet), jobs = [];
   const fresh = hits.filter(m => !found(planet, m.def.i)).map(m => m.def.rarity);
@@ -869,8 +888,8 @@ let oldSave = false; // 今の版では読めない、前の版のセーブが�
 async function newGame() {
   if (busy) return;
   busy = true;
-  try { await store.clearFinds(); } catch { /* 消せなくても新しい記録で上書きされる */ }
-  finds = new Map();
+  try { await store.clearFinds(); await store.putShots([]); } catch { /* 消せなくても新しい記録で上書きされる */ }
+  finds = new Map(); shots = [];
   oldSave = false;
   met.clear();
   save = { ...blank(), seed: crypto.getRandomValues(new Uint32Array(1))[0], started: true };
@@ -1049,7 +1068,7 @@ await store.openStore();
 try {
   save = await store.loadSave();
   if (save && save.version !== VERSION) { oldSave = !!save.started; save = null; } // 前の版の星は作り直せない
-  if (save) for (const f of await store.loadFinds()) finds.set(f.id, f);
+  if (save) { for (const f of await store.loadFinds()) finds.set(f.id, f); shots = await store.loadShots(); }
   // 深い水の種がサメかイルカに決まる前に撮影した星は、図鑑と食いちがわないよう元の種のままにする
   if (save && !save.keepSea) save.keepSea = Array.from({ length: save.visited }, (_, k) => k + 1).filter(p => finds.has(`${p}:8`));
   // アイテムが2種類だったころのセーブ。ヤクソウは葉っぱとして引き継ぐ
@@ -1060,4 +1079,4 @@ loadWorld(save.current);
 toTitle();
 requestAnimationFrame(loop);
 fade(true);
-if (new URLSearchParams(location.search).has('debug')) window.game = { get world() { return world; }, get player() { return player; }, get save() { return save; }, get mode() { return mode; }, get finds() { return finds; }, inFrame, camera, sound, map, hand, renderer, strike, fingers, setQuality, get quality() { return quality; } };
+if (new URLSearchParams(location.search).has('debug')) window.game = { get world() { return world; }, get player() { return player; }, get save() { return save; }, get mode() { return mode; }, get finds() { return finds; }, get shots() { return shots; }, shoot, inFrame, camera, sound, map, hand, renderer, strike, fingers, setQuality, get quality() { return quality; } };

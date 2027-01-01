@@ -26,3 +26,6 @@ export const putSave = async v => { db ? await run('meta', 'readwrite', s => s.p
 export const loadFinds = async () => db ? run('finds', 'readonly', s => s.getAll()) : [...mem.finds.values()];
 export const putFind = async v => { db ? await run('finds', 'readwrite', s => s.put(v)) : mem.finds.set(v.id, v); };
 export const clearFinds = async () => { db ? await run('finds', 'readwrite', s => s.clear()) : mem.finds.clear(); };
+// 地球で撮った写真。16枚までなので、まとめて1つの記録にする
+export const loadShots = async () => (db ? await run('meta', 'readonly', s => s.get('shots')) : mem.meta.get('shots')) || [];
+export const putShots = async v => { db ? await run('meta', 'readwrite', s => s.put(v, 'shots')) : mem.meta.set('shots', v); };
