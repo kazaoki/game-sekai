@@ -281,9 +281,11 @@ function dropOf(def) {
 }
 const iconOf = id => portrait.picture(`item:${id}`, ITEMS[id].make);
 
-function switchHand() {
+// to：'weapon' か 'camera' を指定すると、そちらに持ち替える（もう持っていれば何もしない）
+function switchHand(to = armed() ? 'camera' : 'weapon') {
+  if (to === save.held) return;
   if (!save.current) { sound.fx('denied'); return toast('地球では武器を持てない'); }
-  save.held = armed() ? 'camera' : 'weapon';
+  save.held = to;
   aimHeld = aimToggle = false;
   sound.fx('hold', holding());
 }
@@ -758,7 +760,7 @@ addEventListener('pointerdown', e => setTouch(e.pointerType !== 'mouse'), true);
 // ---- ゲームパッド ----
 // ボタンかスティックにふれたらパッド用の表示にし、キーやマウスを使ったら戻す
 const gamepad = new Pad(), NO_PAD = { f: 0, s: 0, jump: false, run: false, aim: false };
-const PAD_KEY = { E: 'X', T: 'LB', H: 'RB' }; // 画面に出すボタン名
+const PAD_KEY = { E: 'X', T: 'X', H: 'Y' }; // 画面に出すボタン名
 let pad = false, padIn = NO_PAD, navWait = 0, padMode = '';
 function setPad(on) {
   if (on === pad) return;
@@ -789,7 +791,7 @@ function padMenu(g, dt) {
   if (Math.abs(tilt) < .5) navWait = 0; else if ((navWait -= dt) <= 0) { step = Math.sign(tilt); navWait = .2; }
   if (step && list.length) { list[at < 0 ? 0 : (at + step + list.length) % list.length].focus(); sound.fx('click'); }
   if (g.hit[0]) (list[at] || list[0])?.click();
-  else if (g.hit[1] || g.hit[9] && mode === 'pause') padBack();
+  else if (g.hit[1] || g.hit[8] && mode === 'pause' || g.hit[9] && mode === 'bag') padBack();
 }
 function padFrame(dt) {
   const g = gamepad.read();
@@ -802,17 +804,18 @@ function padFrame(dt) {
   if (mode === 'fire') return;
   if (mode !== 'play') return padMenu(g, dt);
   padMode = 'play';
-  padIn = { f: -g.ly, s: g.lx, jump: g.down[0], run: g.down[1] || g.down[10], aim: g.down[6] && !armed() };
+  padIn = { f: -g.ly, s: g.lx, jump: g.down[0], run: g.down[1] || g.down[7] || g.down[10], aim: g.down[6] && !armed() };
   look(g.rx * Math.abs(g.rx) * 3.2 * dt, g.ry * Math.abs(g.ry) * 2.3 * dt, 1);
   const h = g.hit;
-  if (h[9]) pause();
+  if (h[8]) pause();
+  else if (h[9]) openBag();
   else if (h[12]) openBook();
-  else if (h[15]) openBag();
-  else if (h[2]) ACTS.prompt();
-  else if (h[5]) firework();
-  else if (h[3]) switchHand();
-  else if (h[4]) toggleFlag();
-  else if (h[7]) armed() ? strike() : aiming() && shoot();
+  // X：構えていれば撮影。ロケット・テーブル・旗のそばではその操作。武器を持っていれば攻撃、カメラなら好物をあげる
+  else if (h[2]) aiming() ? shoot() : nearTable() || nearRocket() || flagNear() ? ACTS.prompt() : armed() ? strike() : feed();
+  else if (h[3]) firework();
+  else if (h[4]) switchHand('weapon');
+  else if (h[5]) switchHand('camera');
+  else if (h[15]) toggleFlag();
   else if (h[13]) { map.toggle(); sound.fx('click'); }
   else if (h[14]) goHome();
 }
@@ -1021,7 +1024,7 @@ function loop(now) {
     $('home').lastElementChild.textContent = `ロケット ${Math.round(Math.hypot(dx, dz))}m`;
     drawClock();
     const table = nearTable(), near = !table && nearRocket(), flag = !table && !near && flagNear();
-    const pet = !table && !near && !flag && !aim && mode === 'play' && feedTarget();
+    const pet = !table && !near && !flag && !(pad && armed()) && !aim && mode === 'play' && feedTarget();
     const [key, say] = table ? ['E', '料理する'] : near ? ['E', 'ロケットに乗る'] : flag ? ['T', '旗を抜く'] : pet ? feedSay(pet) : ['', ''];
     show('prompt', !!say && !aim);
     const html = `${touch || !key ? '' : `<kbd>${pad ? PAD_KEY[key] : key}</kbd>`}${say}`;
