@@ -154,12 +154,27 @@ function tableModel() {
 
 // 地球の掲示ボード。写真を3枚まで貼れる。南を向いている
 export const BOARD_SLOTS = 3;
-const PHOTO_W = 1.44, slotX = i => (i - 1) * 1.58;
+const PHOTO_W = 1.44, NOTE_H = .34, POSTER_H = PHOTO_W * .75 + NOTE_H + .1, slotX = i => (i - 1) * 1.58;
+// 写真の下の白いところに書く、タイトルと撮った星の名前
+function noteTexture(title, star) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), font = getComputedStyle(document.body).fontFamily;
+  c.width = 768; c.height = Math.round(768 * NOTE_H / PHOTO_W);
+  const line = (text, size, y, color) => {
+    g.font = `bold ${size}px ${font}`;
+    const wide = g.measureText(text).width;
+    if (wide > 740) g.font = `bold ${Math.floor(size * 740 / wide)}px ${font}`; // 長ければ、入るまで小さく
+    g.fillStyle = color; g.fillText(text, 384, y);
+  };
+  g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, c.width, c.height);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  line(title, 84, 58, '#16242b'); line(star, 56, 140, '#2f6a78');
+  return new THREE.CanvasTexture(c);
+}
 function boardModel() {
   const b = new Boxes(), wood = hsl(28, .42, .36), dark = hsl(26, .4, .26), cork = hsl(34, .42, .6), empty = hsl(34, .34, .52);
   for (const x of [-2.4, 2.4]) b.add(.2, 2.9, .2, x, 1.45, 0, dark);
-  b.add(4.8, 1.5, .1, 0, 1.75, 0, cork).add(5, .12, .2, 0, .98, 0, wood).add(5, .12, .2, 0, 2.52, 0, wood).add(5.3, .1, .8, 0, 2.95, 0, wood);
-  for (let i = 0; i < BOARD_SLOTS; i++) b.add(PHOTO_W, PHOTO_W * .75, .02, slotX(i), 1.75, .055, empty);
+  b.add(4.8, 1.72, .1, 0, 1.75, 0, cork).add(5, .12, .2, 0, .87, 0, wood).add(5, .12, .2, 0, 2.63, 0, wood).add(5.3, .1, .8, 0, 2.95, 0, wood);
+  for (let i = 0; i < BOARD_SLOTS; i++) b.add(PHOTO_W, POSTER_H - .08, .02, slotX(i), 1.75, .055, empty);
   const m = new THREE.Mesh(b.geometry(), bodyMat), g = new THREE.Group();
   m.castShadow = m.receiveShadow = true;
   g.add(m);
@@ -341,31 +356,35 @@ export class World {
     });
   }
 
-  // 掲示ボードに貼る写真。urls は左から順
-  setBoard(urls) {
+  // 掲示ボードに貼る写真。list は左から順の {photo, title, star}（空きは null）
+  setBoard(list) {
     if (!this.board) return;
     this.clearBoard();
-    this.posters = urls.map((url, i) => {
-      const map = new THREE.TextureLoader().load(url);
+    // 夜でもうっすら見えるように、少しだけ光らせる
+    const sheet = (map, h, y) => {
       map.colorSpace = THREE.SRGBColorSpace;
       map.anisotropy = 4;
-      const b = new Boxes().add(PHOTO_W + .08, PHOTO_W * .75 + .08, .03, 0, 0, 0, hsl(0, 0, .95)).add(.09, .09, .06, 0, PHOTO_W * .375 - .01, .04, hsl(14, .8, .55));
-      // 夜でもうっすら見えるように、写真を少しだけ光らせる
-      const photo = new THREE.Mesh(new THREE.PlaneGeometry(PHOTO_W, PHOTO_W * .75), new THREE.MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: .25 }));
-      const g = new THREE.Group();
-      photo.position.z = .02;
-      photo.receiveShadow = true;
-      g.add(new THREE.Mesh(b.geometry(), bodyMat), photo);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(PHOTO_W, h), new THREE.MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: .25 }));
+      m.position.set(0, y, .02);
+      m.receiveShadow = true;
+      return m;
+    };
+    list.forEach((p, i) => {
+      if (!p) return;
+      const h = PHOTO_W * .75, top = POSTER_H / 2, g = new THREE.Group();
+      const b = new Boxes().add(PHOTO_W + .08, POSTER_H, .03, 0, 0, 0, hsl(0, 0, .95)).add(.09, .09, .06, 0, top - .05, .04, hsl(14, .8, .55));
+      g.add(new THREE.Mesh(b.geometry(), bodyMat), sheet(new THREE.TextureLoader().load(p.photo), h, top - .04 - h / 2), sheet(noteTexture(p.title, p.star), NOTE_H, -top + .03 + NOTE_H / 2));
       g.position.set(slotX(i), 1.75, .08); g.rotation.z = [.02, -.015, .025][i];
       this.board.add(g);
-      return g;
+      this.posters.push(g);
     });
   }
   clearBoard() {
     for (const g of this.posters) {
-      const [back, photo] = g.children;
+      const [back, ...sheets] = g.children;
       this.board.remove(g);
-      back.geometry.dispose(); photo.geometry.dispose(); photo.material.map.dispose(); photo.material.dispose();
+      back.geometry.dispose();
+      for (const s of sheets) { s.geometry.dispose(); s.material.map.dispose(); s.material.dispose(); }
     }
     this.posters = [];
   }
