@@ -158,13 +158,17 @@ function play() {
   sound.quiet(false);
   lockPointer();
 }
+// マウスをつかめなくても探検には戻る。Esc で戻るときなど、ブラウザがマウスをつかませてくれないことがあるので、
+// ひとやすみには戻さず、クリックを待つ（クリックでつかみ直す）
 function lockPointer() {
   if (touch || pad) return;
-  try { $('view').requestPointerLock()?.catch?.(() => mode === 'play' && pause()); } catch { pause(); }
+  const fail = () => { if (mode === 'play' && !document.pointerLockElement) show('relock'); };
+  try { $('view').requestPointerLock()?.catch?.(fail); } catch { fail(); }
 }
 function release() {
   if (fireAsk > 0) askFire(false);
   keys.clear(); aimHeld = aimToggle = false;
+  show('relock', false);
   fingers.clear(); closeCard();
   if (document.pointerLockElement) document.exitPointerLock();
 }
@@ -712,6 +716,7 @@ addEventListener('keydown', e => {
   if (mode === 'pause' && e.code === 'Escape') return play();
   if (mode === 'cut' && ['Space', 'Enter'].includes(e.code)) { e.preventDefault(); return skipCut(); }
   if (mode !== 'play') return;
+  if (e.code === 'Escape' && !document.pointerLockElement && !touch) return pause(); // マウスをつかんでいないときの Esc
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyF' && aiming()) return shoot(); // 右クリックと左クリックを同時に押せない人のために
   keys.add(e.code);
@@ -843,7 +848,7 @@ addEventListener('mousemove', e => {
   if (mode !== 'play' || !document.pointerLockElement || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
   look(e.movementX, e.movementY, .0022);
 });
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && mode === 'play' && !touch && !pad) pause(); });
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) show('relock', false); else if (mode === 'play' && !touch && !pad) pause(); });
 $('resume').onclick = play;
 $('to-title').onclick = () => { show('pause', false); toTitle(); };
 

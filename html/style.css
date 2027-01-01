@@ -26,6 +26,7 @@ button.danger { background: var(--signal); }
 #hp { position: absolute; left: 50%; top: 56%; transform: translateX(-50%); letter-spacing: .2em; color: #ffd98a; }
 #held { position: absolute; right: 24px; bottom: 46px; font-size: 15px; }
 #dot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fffc; box-shadow: 0 0 3px #0008; }
+#relock { position: absolute; left: 50%; top: 16%; transform: translateX(-50%); padding: .3em 1.1em; border-radius: 6px; background: #0f1c26cc; }
 #prompt { position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); padding: .3em 1.1em; border-radius: 6px; background: #0f1c26cc; }
 #keys, #padkeys { position: absolute; left: 24px; bottom: 16px; font-size: 13px; }
 kbd { font: inherit; font-size: 12px; padding: 1px 7px; margin: 0 5px 0 12px; border-radius: 4px; background: #0f1c26a6; }
