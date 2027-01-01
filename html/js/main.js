@@ -108,7 +108,7 @@ function loadWorld(index) {
   findView();
   world.setFlags(flagsHere());
   world.setDishes(save.dishes);
-  world.setBoard(save.board.map(photoOf));
+  world.setBoard(posters());
   world.setPickups([...world.terrain.powders, ...world.terrain.drops].filter(p => !(save.picked[index] || []).includes(p.id)));
   world.life.onFriend = befriend;
   map.setWorld(world);
@@ -154,6 +154,7 @@ function story(lines) {
 const fade = async clear => { $('fade').classList.toggle('clear', clear); await wait(620); };
 
 function play(lock = true) {
+  endDrag(); saveTitles();
   for (const id of ['title', 'story', 'pause', 'travel', 'book', 'bag', 'give', 'cook', 'board']) show(id, false);
   show('hud');
   mode = 'play';
@@ -390,11 +391,17 @@ $('dishes').onclick = e => { const li = e.target.closest('li'); if (li) cook(li.
 $('cook-close').onclick = play;
 
 // ---- 掲示ボード ----
-// 地球のロケットの横。これまでに撮った写真から3枚まで選んで貼る。save.board には、地球の写真は「e:番号」、星の写真は「星:種」で覚える
+// 地球のロケットの横。これまでに撮った写真から3枚まで選んで貼る。
+// save.board は左から順の3つの場所（空きは null）。地球の写真は「e:番号」、星の写真は「星:種」で覚える。save.titles は写真ごとのタイトル
 const nearBoard = () => { const b = world.terrain.board; return !!b && Math.abs(wrapDelta(b.x - player.x)) < 3.3 && Math.abs(wrapDelta(b.z - player.z)) < 2.8 && Math.abs(player.y - b.y) < 2.5; };
-const shotKey = s => `e:${s.id}`;
-const photoOf = key => (key.startsWith('e:') ? shots.find(s => shotKey(s) === key) : finds.get(key))?.photo;
-let boardTab = 0;
+const shotKey = s => `e:${s.id}`, shotOf = key => shots.find(s => shotKey(s) === key);
+const photoOf = key => (key.startsWith('e:') ? shotOf(key) : finds.get(key))?.photo;
+const starOf = key => key.startsWith('e:') ? 0 : +key.split(':')[0]; // 撮った星
+const nameOfPhoto = key => key.startsWith('e:') ? shotName(shotOf(key)) : planetOf(starOf(key)).species[key.split(':')[1]].name;
+const titleOf = key => save.titles[key] || nameOfPhoto(key); // タイトルをつけていなければ、写っているものの名前
+const posters = () => save.board.map(key => key && { photo: photoOf(key), title: titleOf(key), star: planetOf(starOf(key)).info.name });
+const fitBoard = list => Array.from({ length: BOARD_SLOTS }, (_, i) => list?.[i] && photoOf(list[i]) ? list[i] : null);
+let boardTab = 0, titleTimer = 0;
 function openBoard() {
   mode = 'board'; release(); autosave(); sound.fx('open');
   boardTab = 0;
@@ -402,31 +409,115 @@ function openBoard() {
   show('board');
 }
 function drawBoard() {
-  const focus = document.activeElement?.dataset, kind = ['pin', 'tab', 'off'].find(k => focus?.[k]), was = kind && focus[kind], full = save.board.length >= BOARD_SLOTS;
-  $('board-count').textContent = `${save.board.length} / ${BOARD_SLOTS}`;
-  $('board-note').textContent = full ? '3枚とも掲示している。入れかえるときは、先に1枚はずす。' : '写真を選ぶと掲示する。もう一度選ぶとはずす。掲示している地球の写真は、16枚をこえても消えない。';
-  $('board-now').innerHTML = Array.from({ length: BOARD_SLOTS }, (_, i) => save.board[i] ? `<button data-off="${save.board[i]}" aria-label="${i + 1}枚目をはずす"><img src="${photoOf(save.board[i])}" alt=""></button>` : '<span></span>').join('');
+  const focus = document.activeElement?.dataset, kind = ['pin', 'tab', 'off'].find(k => focus?.[k]), was = kind && focus[kind], count = save.board.filter(Boolean).length, full = count >= BOARD_SLOTS;
+  $('board-count').textContent = `${count} / ${BOARD_SLOTS}`;
+  $('board-note').textContent = pad ? '写真を選ぶと掲示する。もう一度選ぶとはずす。' : `写真を${touch ? '長押ししてから、ボードへ動かす' : 'ボードへドラッグする'}。${touch ? 'タップ' : 'クリック'}でも、貼る・はずすができる。`;
+  $('board-now').innerHTML = save.board.map((key, i) => key
+    ? `<div data-slot="${i}"><button data-off="${key}" aria-label="${i + 1}枚目「${esc(titleOf(key))}」をはずす"><img src="${photoOf(key)}" alt=""></button><div><input type="text" data-title="${key}" maxlength="16" value="${esc(save.titles[key] || '')}" placeholder="${esc(nameOfPhoto(key))}" aria-label="${i + 1}枚目のタイトル" autocomplete="off" enterkeyhint="done"><small>${esc(planetOf(starOf(key)).info.name)}</small></div></div>`
+    : `<div data-slot="${i}" class="empty"><span></span></div>`).join('');
   const stars = Array.from({ length: save.visited }, (_, k) => k + 1).filter(countOf);
   $('board-tabs').innerHTML = `<button data-tab="0" aria-pressed="${!boardTab}">地球 ${shots.length}</button>` + stars.map(p => `<button data-tab="${p}" aria-pressed="${p === boardTab}">${esc(planetOf(p).info.name)} ${countOf(p)}</button>`).join('');
-  const list = boardTab ? planetOf(boardTab).species.filter(d => found(boardTab, d.i)).map(d => ({ key: `${boardTab}:${d.i}`, name: d.name })) : [...shots].reverse().map(s => ({ key: shotKey(s), name: shotName(s) }));
-  $('board-grid').innerHTML = list.map(({ key, name }) => { const on = save.board.includes(key); return `<button data-pin="${key}" aria-pressed="${on}" class="${full && !on ? 'wait' : ''}"><img src="${photoOf(key)}" alt="">${esc(name)}${on ? '<b>掲示中</b>' : ''}</button>`; }).join('')
+  const list = boardTab ? planetOf(boardTab).species.filter(d => found(boardTab, d.i)).map(d => `${boardTab}:${d.i}`) : [...shots].reverse().map(shotKey);
+  $('board-grid').innerHTML = list.map(key => { const on = save.board.includes(key); return `<button data-pin="${key}" aria-pressed="${on}"><img src="${photoOf(key)}" alt="">${esc(titleOf(key))}${on ? '<b>掲示中</b>' : ''}</button>`; }).join('')
     || '<p>地球で撮った写真は、まだない。カメラを構えて撮ってみよう。</p>';
   // 描き直しても、キーやゲームパッドで選んでいた場所を保つ
   if (kind) ($('board').querySelector(`[data-${kind}="${was}"]`) || $('board').querySelector(`[data-pin="${was}"]`))?.focus();
 }
-function pin(key) {
-  const at = save.board.indexOf(key);
-  if (at < 0 && save.board.length >= BOARD_SLOTS) return sound.fx('denied');
-  if (at < 0) { if (!photoOf(key)) return; save.board.push(key); sound.fx('flag'); } else { save.board.splice(at, 1); sound.fx('unflag'); }
-  world.setBoard(save.board.map(photoOf));
+function boardChanged(fx) {
+  sound.fx(fx);
+  world.setBoard(posters());
   persist();
   drawBoard();
 }
+// 選んで貼る・はずす。貼るときは左の空きから
+function pin(key) {
+  const at = save.board.indexOf(key), to = at < 0 ? save.board.indexOf(null) : at;
+  if (to < 0) { sound.fx('denied'); $('board-note').textContent = `3枚とも掲示している。${pad ? '先に1枚はずそう。' : '入れかえるときは、貼ってある写真の上へ動かす。'}`; return; }
+  save.board[to] = at < 0 ? key : null;
+  boardChanged(at < 0 ? 'flag' : 'unflag');
+}
+// 決めた場所に貼る。ボードの中で動かしたときは、そこにあった写真と入れかえる
+function place(key, to) {
+  const at = save.board.indexOf(key);
+  if (at === to) return;
+  if (at >= 0) save.board[at] = save.board[to];
+  save.board[to] = key;
+  boardChanged('flag');
+}
 $('board').onclick = e => {
+  if (drag?.on || dropped) return; // ドラッグの終わりのクリック
   const d = e.target.closest('button')?.dataset;
   if (d?.tab) { boardTab = +d.tab; drawBoard(); $('board-grid').scrollTop = 0; } else if (d?.pin || d?.off) pin(d.pin || d.off);
 };
 $('board-close').onclick = play;
+
+// タイトル。打ち終わって少ししたら、保存してボードに書く
+$('board').addEventListener('input', e => {
+  const key = e.target.dataset.title, text = e.target.value.trim();
+  if (!key) return;
+  if (text) save.titles[key] = text; else delete save.titles[key];
+  clearTimeout(titleTimer);
+  titleTimer = setTimeout(saveTitles, 400);
+});
+function saveTitles() {
+  if (!titleTimer) return;
+  clearTimeout(titleTimer); titleTimer = 0;
+  world.setBoard(posters());
+  persist();
+  for (const key of save.board) { const b = key && $('board-grid').querySelector(`[data-pin="${key}"]`); if (b) b.childNodes[1].data = titleOf(key); }
+}
+addEventListener('pagehide', saveTitles);
+
+// 写真のドラッグ。マウスは少し動かしたら、指は一覧のスクロールと区別するため長押しで始まる（貼ってある写真はすぐ動かせる）
+let drag = null, dropped = false;
+function startDrag() {
+  drag.on = true;
+  drag.ghost = document.createElement('img');
+  drag.ghost.id = 'board-ghost'; drag.ghost.src = photoOf(drag.key); drag.ghost.alt = '';
+  document.body.append(drag.ghost);
+  drag.el.classList.add('lifted');
+  moveDrag();
+}
+const slotAt = () => document.elementFromPoint(drag.x, drag.y)?.closest('[data-slot]');
+function moveDrag() {
+  drag.ghost.style.transform = `translate(${drag.x}px, ${drag.y}px) translate(-50%, -60%) rotate(-3deg)`;
+  const s = slotAt();
+  for (const el of $('board-now').children) el.classList.toggle('over', el === s);
+}
+function endDrag() {
+  if (!drag) return;
+  clearTimeout(drag.timer);
+  drag.ghost?.remove();
+  drag.el.classList.remove('lifted');
+  for (const el of $('board-now').children) el.classList.remove('over');
+  drag = null;
+}
+$('board').addEventListener('pointerdown', e => {
+  dropped = false;
+  const el = e.target.closest('[data-pin], [data-off]');
+  if (!el || e.button || !e.isPrimary) return;
+  endDrag();
+  drag = { el, id: e.pointerId, key: el.dataset.pin || el.dataset.off, pinned: !!el.dataset.off, hold: e.pointerType !== 'mouse' && !!el.dataset.pin, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
+  if (drag.hold) drag.timer = setTimeout(startDrag, 260);
+});
+addEventListener('pointermove', e => {
+  if (e.pointerId !== drag?.id) return;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.on) return moveDrag();
+  if (Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 7) return;
+  if (drag.hold) endDrag(); else startDrag();
+});
+addEventListener('pointerup', e => {
+  if (e.pointerId !== drag?.id) return;
+  const { on, key, pinned } = drag, s = on && slotAt(), inside = on && document.elementFromPoint(drag.x, drag.y)?.closest('#board-now');
+  endDrag();
+  if (!on) return;
+  dropped = true;
+  if (s) place(key, +s.dataset.slot); else if (pinned && !inside) pin(key); // ボードの外に出したら、はずす
+});
+addEventListener('pointercancel', e => { if (e.pointerId === drag?.id) endDrag(); });
+$('board').addEventListener('touchmove', e => { if (drag?.on) e.preventDefault(); }, { passive: false }); // 動かしている間はスクロールさせない
+$('board').addEventListener('dragstart', e => e.preventDefault()); // ブラウザの画像ドラッグは使わない
 
 // ロケットのそばに戻る
 function goHome() {
@@ -791,6 +882,8 @@ $('mute').onclick = toggleMute;
 
 addEventListener('keydown', e => {
   if (e.code === 'Tab' && ['play', 'book', 'bag', 'travel', 'pause', 'fire'].includes(mode)) e.preventDefault();
+  // タイトルを打っている間は、文字をゲームの操作にしない（変換中の Esc や Enter も、変換のためのもの）
+  if (e.target.type === 'text') { if (!e.isComposing && e.keyCode !== 229 && ['Enter', 'NumpadEnter', 'Escape'].includes(e.code)) e.target.blur(); return; }
   if (e.repeat) return;
   if (e.code === 'KeyM') return toggleMute();
   if (e.code === 'Escape') {
@@ -861,7 +954,7 @@ for (const type of ['mousedown', 'keydown', 'touchstart']) addEventListener(type
 // 開いている画面の、選べるもの
 function choices() {
   const root = !$('confirm').hidden && mode === 'title' ? $('confirm') : document;
-  return [...root.querySelectorAll('.screen button, .screen a.button, .screen input, .screen [tabindex="0"], #book button')].filter(el => el.offsetParent && !el.disabled);
+  return [...root.querySelectorAll('.screen button, .screen a.button, .screen input[type=range], .screen [tabindex="0"], #book button')].filter(el => el.offsetParent && !el.disabled);
 }
 function padBack() {
   if (mode === 'title') return show('confirm', false);
@@ -953,7 +1046,7 @@ function toTitle() {
   show('note', oldSave);
   if (save?.started) $('continue').textContent = `つづきから（${planetOf(save.current).info.name}）`;
 }
-const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, { powder: 1, flag: 3 }[id] || 0])), flags: {}, hint: null, keepSea: [], tastes: [], dishes: [], board: [], picked: {}, seen: {} });
+const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, { powder: 1, flag: 3 }[id] || 0])), flags: {}, hint: null, keepSea: [], tastes: [], dishes: [], board: Array(BOARD_SLOTS).fill(null), titles: {}, picked: {}, seen: {} });
 let oldSave = false; // 今の版では読めない、前の版のセーブがある
 async function newGame() {
   if (busy) return;
@@ -1141,7 +1234,7 @@ try {
   // 深い水の種がサメかイルカに決まる前に撮影した星は、図鑑と食いちがわないよう元の種のままにする
   if (save && !save.keepSea) save.keepSea = Array.from({ length: save.visited }, (_, k) => k + 1).filter(p => finds.has(`${p}:8`));
   // アイテムが2種類だったころのセーブ。ヤクソウは葉っぱとして引き継ぐ
-  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; save.dishes ??= []; save.board = (save.board || []).filter(photoOf); save.picked ??= {}; save.seen ??= {}; }
+  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; save.dishes ??= []; save.board = fitBoard(save.board); save.titles = Object.fromEntries(Object.entries(save.titles || {}).filter(([key]) => photoOf(key))); save.picked ??= {}; save.seen ??= {}; }
 } catch { save = null; }
 save ??= { ...blank(), clock: 120 };
 loadWorld(save.current);
