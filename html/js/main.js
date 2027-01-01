@@ -663,7 +663,7 @@ addEventListener('keydown', e => {
   if (mode === 'cut' && ['Space', 'Enter'].includes(e.code)) { e.preventDefault(); return skipCut(); }
   if (mode !== 'play') return;
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
-  if (e.code === 'KeyE' && aiming()) return shoot(); // 右クリックと左クリックを同時に押せない人のために
+  if (e.code === 'KeyF' && aiming()) return shoot(); // 右クリックと左クリックを同時に押せない人のために
   keys.add(e.code);
   if (e.code === 'Tab') openBook();
   if (e.code === 'KeyI') openBag();
@@ -671,7 +671,6 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyT') toggleFlag();
   if (e.code === 'KeyH') firework();
   if (e.code === 'KeyN') { map.toggle(); sound.fx('click'); }
-  if (e.code === 'KeyF' && !armed()) aimToggle = !aimToggle;
   if (e.code === 'KeyE') nearRocket() ? openTravel() : feed();
   if (e.code === 'KeyR') goHome();
 });
