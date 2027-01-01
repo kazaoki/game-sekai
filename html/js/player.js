@@ -2,6 +2,7 @@
 import { wrap } from './planet.js';
 
 const HALF = .3, TALL = 1.75;
+const JUMP = 8.6, JUMP2 = 11; // 跳び上がる速さ。1段目で約1.5ブロック、2段目はそこから約2.4ブロック上がる
 export const EYE = 1.58;
 
 export class Player {
@@ -75,8 +76,8 @@ export class Player {
     } else {
       this.vy = Math.max(-40, this.vy - 25 * dt);
       if (this.ground) this.spare = true;
-      if (input.jump && this.ground) { this.vy = 8.6; this.press = false; }
-      else if (this.press && this.spare) { this.vy = 8.6; this.spare = this.press = false; this.flips++; }
+      if (input.jump && this.ground) { this.vy = JUMP; this.press = false; }
+      else if (this.press && this.spare) { this.vy = JUMP2; this.spare = this.press = false; this.flips++; }
     }
     const ny = this.y + this.vy * dt;
     this.ground = false;
