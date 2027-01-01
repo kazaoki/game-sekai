@@ -257,22 +257,20 @@ export function buildTerrain(info, earthStage = 0) {
   const r = reachable(t, start);
   t.reach = r.seen; t.reachRatio = best.count / N;
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) t.trunk[cell(x + dx, z + dz)] = 12;
-  // 火薬：洞窟ごとに、あるかないか（0か1つ）。いちばん奥の広間から順に、歩いて行ける床をさがして置く
+  // 火薬：洞窟ごとに、あるかないか（0か1つ）。いちばん奥の広間から順に、歩いて行ける床をさがして置く。
+  // 星全体で2〜3個に足りなければ、まだない洞窟に足す
   t.powders = [];
-  t.caves.forEach((cave, i) => {
-    const want = hash(info.seed, 21, i) % 2, used = [];
-    for (const room of [...cave.rooms].reverse()) {
-      if (used.length >= want) break;
-      let spot = null;
-      for (let d = 0; d < 5 && !spot; d++) for (let a = 0; a < 8 && !spot; a++) {
-        const c = cell(room.x + Math.sin(a * .785) * d, room.z + Math.cos(a * .785) * d);
-        if (r.seen[c + N] && C[c] - F[c] >= 3 && !used.includes(c)) spot = c;
-      }
-      if (spot === null) continue;
-      used.push(spot);
-      t.powders.push({ id: `${i}-${used.length}`, kind: 'powder', x: spot % SIZE + .5, y: F[spot], z: ((spot / SIZE) | 0) + .5 });
+  const putPowder = (cave, i) => {
+    for (const room of [...cave.rooms].reverse()) for (let d = 0; d < 5; d++) for (let a = 0; a < 8; a++) {
+      const c = cell(room.x + Math.sin(a * .785) * d, room.z + Math.cos(a * .785) * d);
+      if (!r.seen[c + N] || C[c] - F[c] < 3) continue;
+      t.powders.push({ id: `${i}-1`, kind: 'powder', x: c % SIZE + .5, y: F[c], z: ((c / SIZE) | 0) + .5 });
+      return;
     }
-  });
+  };
+  const lucky = i => hash(info.seed, 21, i) % 2, least = 2 + hash(info.seed, 24) % 2;
+  t.caves.forEach((cave, i) => lucky(i) && putPowder(cave, i));
+  t.caves.forEach((cave, i) => !lucky(i) && t.powders.length < least && putPowder(cave, i));
 
   // 地上に落ちているもの。歩いて行ける地面に、たがいに離して置く（地形づくりとは別の乱数を使う）
   t.drops = [];
