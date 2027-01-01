@@ -11,7 +11,7 @@ button.danger { background: var(--signal); }
 
 #hud, #finder, #flash, #fade, #toasts { position: fixed; inset: 0; overflow: hidden; pointer-events: none; } /* はみ出した札で画面の幅が変わらないように */
 #hud { text-shadow: 0 1px 3px #0009; }
-#status, #home, #clock, #hint:not(:empty), #held, #keys, #saved { padding: 1px 10px; border-radius: 6px; background: #0f1c268c; } /* 明るい星でも文字が読めるように */
+#status, #home, #clock, #hint:not(:empty), #held, #keys, #padkeys, #saved { padding: 1px 10px; border-radius: 6px; background: #0f1c268c; } /* 明るい星でも文字が読めるように */
 #status { position: absolute; left: 24px; top: 20px; padding: 6px 14px 8px; display: grid; grid-template-columns: auto auto; gap: 2px 12px; align-items: center; }
 #planet { grid-column: 1 / 3; font-size: 20px; }
 #meter { position: relative; width: 180px; height: 10px; border-radius: 5px; background: #0f1c2699; }
@@ -27,9 +27,9 @@ button.danger { background: var(--signal); }
 #held { position: absolute; right: 24px; bottom: 46px; font-size: 15px; }
 #dot { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fffc; box-shadow: 0 0 3px #0008; }
 #prompt { position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%); padding: .3em 1.1em; border-radius: 6px; background: #0f1c26cc; }
-#keys { position: absolute; left: 24px; bottom: 16px; font-size: 13px; }
+#keys, #padkeys { position: absolute; left: 24px; bottom: 16px; font-size: 13px; }
 kbd { font: inherit; font-size: 12px; padding: 1px 7px; margin: 0 5px 0 12px; border-radius: 4px; background: #0f1c26a6; }
-#keys kbd:first-child, #prompt kbd { margin-left: 0; }
+#keys kbd:first-child, #padkeys kbd:first-child, #prompt kbd { margin-left: 0; }
 
 #saved { position: absolute; right: 24px; bottom: 16px; font-size: 13px; opacity: 0; }
 #saved.on { animation: saved 2.4s; }
@@ -117,7 +117,8 @@ body:has(#card:not([hidden])) #toasts { padding-left: 330px; }
 
 /* スマホ・タブレット */
 html { touch-action: manipulation; -webkit-text-size-adjust: 100%; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
-body:not(.touch) .finger, .touch .pc, .touch #keys { display: none !important; }
+body:not(.touch) .finger, .touch .pc, .touch #keys, .pad .pc, .pad #keys, body:not(.pad) .gp { display: none !important; }
+.pad :focus { outline: 3px solid var(--signal); outline-offset: 2px; }
 #view, #pad, .touch #prompt, .touch #map { touch-action: none; }
 #pad { --edge: 10px; --l: max(var(--edge), env(safe-area-inset-left)); --r: max(var(--edge), env(safe-area-inset-right)); --t: max(var(--edge), env(safe-area-inset-top)); --b: max(18px, env(safe-area-inset-bottom)); position: fixed; inset: 0; pointer-events: none; }
 #pad button { pointer-events: auto; padding: 0; border-radius: 50%; background: #0f1c26a8; color: var(--pale); border: 2px solid #eaf3ee8c; font-size: 13px; line-height: 1.2; }

@@ -11,6 +11,7 @@ import { Hand, cameraModel, meatModel, boneModel, leatherModel, powderModel, sas
 import { MiniMap, markColor } from './minimap.js';
 import { hsl } from './boxes.js';
 import { Touch } from './touch.js';
+import { Pad } from './gamepad.js';
 
 const VERSION = 3;       // 生成方法を変えたら上げる
 const PHOTO_RANGE = 20, WATER_RANGE = 11; // 水中のものは近づかないと写らない
@@ -153,7 +154,7 @@ function play() {
   lockPointer();
 }
 function lockPointer() {
-  if (touch) return;
+  if (touch || pad) return;
   try { $('view').requestPointerLock()?.catch?.(() => mode === 'play' && pause()); } catch { pause(); }
 }
 function release() {
@@ -403,7 +404,7 @@ function fireworkFrame(dt) {
   world.update(dt, camera.position.x, camera.position.y, camera.position.z);
   if (f.t < FIRE_END) return;
   fire = world.flare = null;
-  if (touch || document.pointerLockElement) { mode = 'play'; show('hud'); } else pause();
+  if (touch || pad || document.pointerLockElement) { mode = 'play'; show('hud'); } else pause();
   const n = save.hint.points.length;
   toast(`${n}種の居場所が地図に出た`, `${HINT_TIME / 60}分間だけ見える`);
 }
@@ -516,7 +517,7 @@ $('grid').onclick = e => { const b = e.target.closest('button'); if (b) { bookPi
 $('book-close').onclick = play;
 
 // ---- 撮影 ----
-const aiming = () => mode === 'play' && !armed() && (aimHeld || aimToggle);
+const aiming = () => mode === 'play' && !armed() && (aimHeld || aimToggle || padIn.aim);
 const P = new THREE.Vector3(), F = new THREE.Vector3();
 
 function clearView(from, to) {
@@ -699,6 +700,68 @@ function setTouch(on) {
   if (!on) { fingers.clear(); setQuality(0); }
 }
 addEventListener('pointerdown', e => setTouch(e.pointerType !== 'mouse'), true);
+
+// ---- ゲームパッド ----
+// ボタンかスティックにふれたらパッド用の表示にし、キーやマウスを使ったら戻す
+const gamepad = new Pad(), NO_PAD = { f: 0, s: 0, jump: false, run: false, aim: false };
+const PAD_KEY = { E: 'X', T: 'LB', H: 'RB' }; // 画面に出すボタン名
+let pad = false, padIn = NO_PAD, navWait = 0, padMode = '';
+function setPad(on) {
+  if (on === pad) return;
+  pad = on;
+  padIn = NO_PAD;
+  document.body.classList.toggle('pad', on);
+  promptText = hintNote = null;
+  if (on) setTouch(false);
+  if (on && document.pointerLockElement) document.exitPointerLock();
+}
+for (const type of ['mousedown', 'keydown', 'touchstart']) addEventListener(type, e => e.isTrusted !== false && setPad(false), true);
+// 開いている画面の、選べるもの
+function choices() {
+  const root = !$('confirm').hidden && mode === 'title' ? $('confirm') : document;
+  return [...root.querySelectorAll('.screen button, .screen a.button, .screen input, .screen [tabindex="0"], #book button')].filter(el => el.offsetParent && !el.disabled);
+}
+function padBack() {
+  if (mode === 'title') return show('confirm', false);
+  if (['book', 'bag', 'give', 'travel', 'pause'].includes(mode)) { sound.fx('close'); play(); }
+}
+function padMenu(g, dt) {
+  const list = choices(), at = list.indexOf(document.activeElement), tilt = Math.abs(g.ly) > Math.abs(g.lx) ? g.ly : g.lx;
+  if (mode !== padMode) { padMode = mode; navWait = .25; return list[0]?.focus(); } // 画面が変わったら、最初のものを選ぶ
+  const side = g.hit[15] ? 1 : g.hit[14] ? -1 : 0, slider = list[at]?.type === 'range';
+  if (slider && side) { list[at].value = +list[at].value + side * 5; list[at].dispatchEvent(new Event('input')); return; }
+  let step = g.hit[13] || (!slider && g.hit[15]) ? 1 : g.hit[12] || (!slider && g.hit[14]) ? -1 : 0;
+  // スティックは倒している間、少しずつ送る
+  if (Math.abs(tilt) < .5) navWait = 0; else if ((navWait -= dt) <= 0) { step = Math.sign(tilt); navWait = .2; }
+  if (step && list.length) { list[at < 0 ? 0 : (at + step + list.length) % list.length].focus(); sound.fx('click'); }
+  if (g.hit[0]) (list[at] || list[0])?.click();
+  else if (g.hit[1] || g.hit[9] && mode === 'pause') padBack();
+}
+function padFrame(dt) {
+  const g = gamepad.read();
+  if (g?.active && !pad) setPad(true);
+  if (!pad || !g) { padIn = NO_PAD; return; }
+  if (g.hit.some(Boolean)) sound.unlock();
+  padIn = NO_PAD;
+  if (mode === 'cut') { if (g.hit[0] || g.hit[9]) skipCut(); return; }
+  if (mode === 'story') { if (g.hit[0]) $('story').click(); return; }
+  if (mode === 'fire') return;
+  if (mode !== 'play') return padMenu(g, dt);
+  padMode = 'play';
+  padIn = { f: -g.ly, s: g.lx, jump: g.down[0], run: g.down[1] || g.down[10], aim: g.down[6] && !armed() };
+  look(g.rx * Math.abs(g.rx) * 3.2 * dt, g.ry * Math.abs(g.ry) * 2.3 * dt, 1);
+  const h = g.hit;
+  if (h[9]) pause();
+  else if (h[12]) openBook();
+  else if (h[15]) openBag();
+  else if (h[2]) ACTS.prompt();
+  else if (h[5]) firework();
+  else if (h[3]) switchHand();
+  else if (h[4]) toggleFlag();
+  else if (h[7]) armed() ? strike() : aiming() && shoot();
+  else if (h[13]) { map.toggle(); sound.fx('click'); }
+  else if (h[14]) goHome();
+}
 addEventListener('gesturestart', e => e.preventDefault()); // iPhone の2本指での拡大を止める
 function drawPad() {
   const on = touch && mode === 'play', aim = aiming();
@@ -731,7 +794,7 @@ addEventListener('mousemove', e => {
   if (mode !== 'play' || !document.pointerLockElement || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
   look(e.movementX, e.movementY, .0022);
 });
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && mode === 'play' && !touch) pause(); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && mode === 'play' && !touch && !pad) pause(); });
 $('resume').onclick = play;
 $('to-title').onclick = () => { show('pause', false); toTitle(); };
 
@@ -831,7 +894,7 @@ function drawClock() {
   const T = save.clock, day = T < HALF_DAY, left = Math.ceil((HALF_DAY - T % HALF_DAY) / 60);
   const text = `${!day ? '夜' : T < 50 ? '朝' : T > HALF_DAY - 50 ? '夕方' : '昼'}　${day ? '夜' : '朝'}まで約${left}分`;
   if (text !== clockText) $('clock').textContent = clockText = text;
-  const shown = hintPoints().length ? hintLeft() : 0, note = !save.current ? '' : shown > 0 ? `地図の印 あと ${clockOf(shown)}` : !save.items.powder ? '火薬がない（洞窟にある）' : `${touch ? '' : 'H　'}ヒント花火　火薬 ${save.items.powder}`;
+  const shown = hintPoints().length ? hintLeft() : 0, note = !save.current ? '' : shown > 0 ? `地図の印 あと ${clockOf(shown)}` : !save.items.powder ? '火薬がない（洞窟にある）' : `${touch ? '' : pad ? 'RB　' : 'H　'}ヒント花火　火薬 ${save.items.powder}`;
   if (note !== hintNote) { $('hint').textContent = hintNote = note; $('hint').className = shown > 0 ? shown <= 10 ? 'last' : 'on' : ''; }
   const h = `${HELD[holding()]}${save.current ? `　素材 ${Object.keys(ITEMS).reduce((n, id) => n + (ITEMS[id].tool ? 0 : save.items[id]), 0)}` : ''}`;
   if (h !== heldText) $('held').textContent = heldText = h;
@@ -855,6 +918,7 @@ function loop(now) {
   const real = Math.max(0, (now - last) / 1000), dt = Math.min(.05, real);
   last = now;
   if (!world) return;
+  padFrame(dt);
   if (mode === 'play') { save.clock = (save.clock + Math.min(1, real)) % (HALF_DAY * 2); save.play += Math.min(1, real); countHint(); } // 探索している間だけ時間が進む
   strikeWait -= dt;
   if (hpTimer > 0 && (hpTimer -= dt) <= 0) $('hp').textContent = '';
@@ -885,7 +949,7 @@ function loop(now) {
   } else {
     if (mode === 'play') {
       const on = (...k) => k.some(c => keys.has(c)) ? 1 : 0;
-      player.update(dt, { f: on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') + fingers.f, s: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + fingers.s, jump: keys.has('Space') || fingers.jump, run: on('ShiftLeft', 'ShiftRight') || fingers.run }, aim);
+      player.update(dt, { f: on('KeyW', 'ArrowUp') - on('KeyS', 'ArrowDown') + fingers.f + padIn.f, s: on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') + fingers.s + padIn.s, jump: keys.has('Space') || fingers.jump || padIn.jump, run: on('ShiftLeft', 'ShiftRight') || fingers.run || padIn.run }, aim);
       listen(dt, aim);
       if (fireAsk > 0 && (fireAsk -= dt) <= 0) askFire(false);
       pickPowder();
@@ -906,7 +970,7 @@ function loop(now) {
     const pet = !near && !flag && !aim && mode === 'play' && feedTarget();
     const [key, say] = near ? ['E', 'ロケットに乗る'] : flag ? ['T', '旗を抜く'] : pet ? feedSay(pet) : ['', ''];
     show('prompt', !!say && !aim);
-    const html = `${touch || !key ? '' : `<kbd>${key}</kbd>`}${say}`;
+    const html = `${touch || !key ? '' : `<kbd>${pad ? PAD_KEY[key] : key}</kbd>`}${say}`;
     if (say && html !== promptText) $('prompt').innerHTML = promptText = html;
   }
   if (['title', 'story', 'cut', 'fire'].includes(mode)) hand.root.visible = false;
