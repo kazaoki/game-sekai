@@ -153,12 +153,12 @@ function story(lines) {
 
 const fade = async clear => { $('fade').classList.toggle('clear', clear); await wait(620); };
 
-function play() {
+function play(lock = true) {
   for (const id of ['title', 'story', 'pause', 'travel', 'book', 'bag', 'give', 'cook', 'board']) show(id, false);
   show('hud');
   mode = 'play';
   sound.quiet(false);
-  lockPointer();
+  if (lock) lockPointer();
 }
 // マウスをつかめなくても探検には戻る。Esc で戻るときなど、ブラウザがマウスをつかませてくれないことがあるので、
 // ひとやすみには戻さず、クリックを待つ（クリックでつかみ直す）
@@ -167,12 +167,33 @@ function lockPointer() {
   const fail = () => { if (mode === 'play' && !document.pointerLockElement) show('relock'); };
   try { $('view').requestPointerLock()?.catch?.(fail); } catch { fail(); }
 }
+// Esc を1回押すと、ブラウザがマウスを放す知らせと、キーの知らせが別々に、順不同で届く。
+// ・放された知らせでひとやすみを出したあとに、同じ1回のキーが届いたら無視する（lostAt）
+// ・Esc で戻るときは、キーを離してからつかむ。押しているうちにつかむと、その Esc でまた放される（lockOnUp）
+// ・自分で放したときは、放された知らせが遅れて届いても、ひとやすみにしない（letGo）
+let lostAt = -1e9, lockOnUp = false, letGo = false;
+function unlockPointer() {
+  if (document.pointerLockElement) { letGo = true; document.exitPointerLock(); }
+}
+function onLockChange() {
+  if (document.pointerLockElement) {
+    show('relock', false);
+    if (!['play', 'cut', 'fire'].includes(mode)) unlockPointer(); // つかむ前に別の画面を開いていた
+    return;
+  }
+  const mine = letGo;
+  letGo = false;
+  if (!mine) lostAt = performance.now();
+  if (mode !== 'play' || touch || pad) return;
+  if (mine) lockPointer(); else pause(); // 自分で放してすぐ探検に戻っていたら、つかみ直す
+}
 function release() {
+  lockOnUp = false;
   if (fireAsk > 0) askFire(false);
   keys.clear(); aimHeld = aimToggle = false;
   show('relock', false);
   fingers.clear(); closeCard();
-  if (document.pointerLockElement) document.exitPointerLock();
+  unlockPointer();
 }
 function pause() { mode = 'pause'; release(); show('pause'); drawSound(); sound.quiet(true); autosave(); }
 
@@ -772,14 +793,18 @@ addEventListener('keydown', e => {
   if (e.code === 'Tab' && ['play', 'book', 'bag', 'travel', 'pause', 'fire'].includes(mode)) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'KeyM') return toggleMute();
-  if (mode === 'book' && (e.code === 'Tab' || e.code === 'Escape')) { sound.fx('close'); return play(); }
-  if (mode === 'bag' && ['KeyI', 'Escape', 'Tab'].includes(e.code)) { sound.fx('close'); return play(); }
-  if (['give', 'cook', 'board'].includes(mode) && ['KeyE', 'Escape'].includes(e.code)) { sound.fx('close'); return play(); }
-  if (mode === 'travel' && e.code === 'Escape') return play();
-  if (mode === 'pause' && e.code === 'Escape') return play();
+  if (e.code === 'Escape') {
+    if (e.timeStamp <= lostAt + 50) return; // ひとやすみを出したのと同じ1回
+    if (['book', 'bag', 'give', 'cook', 'board', 'travel', 'pause'].includes(mode)) {
+      if (!['travel', 'pause'].includes(mode)) sound.fx('close');
+      play(false);
+      lockOnUp = true;
+    } else if (mode === 'play' && !document.pointerLockElement && !touch) pause(); // マウスをつかんでいないときの Esc
+    return;
+  }
+  if (mode === 'book' && e.code === 'Tab' || mode === 'bag' && ['KeyI', 'Tab'].includes(e.code) || ['give', 'cook', 'board'].includes(mode) && e.code === 'KeyE') { sound.fx('close'); return play(); }
   if (mode === 'cut' && ['Space', 'Enter'].includes(e.code)) { e.preventDefault(); return skipCut(); }
   if (mode !== 'play') return;
-  if (e.code === 'Escape' && !document.pointerLockElement && !touch) return pause(); // マウスをつかんでいないときの Esc
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyF' && aiming()) return shoot(); // 右クリックと左クリックを同時に押せない人のために
   keys.add(e.code);
@@ -812,7 +837,7 @@ function setTouch(on) {
   touch = on;
   document.body.classList.toggle('touch', on);
   promptText = hintNote = null;
-  if (on && document.pointerLockElement) document.exitPointerLock(); // マウスで始めて、途中から指に変えたとき
+  if (on) unlockPointer(); // マウスで始めて、途中から指に変えたとき
   if (on && !quality) setQuality(1);
   if (!on) { fingers.clear(); setQuality(0); }
 }
@@ -830,7 +855,7 @@ function setPad(on) {
   document.body.classList.toggle('pad', on);
   promptText = hintNote = null;
   if (on) setTouch(false);
-  if (on && document.pointerLockElement) document.exitPointerLock();
+  if (on) unlockPointer();
 }
 for (const type of ['mousedown', 'keydown', 'touchstart']) addEventListener(type, e => e.isTrusted !== false && setPad(false), true);
 // 開いている画面の、選べるもの
@@ -898,7 +923,10 @@ for (const b of document.querySelectorAll('.full')) {
   b.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); };
 }
 
-addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('keyup', e => {
+  keys.delete(e.code);
+  if (e.code === 'Escape' && lockOnUp) { lockOnUp = false; if (mode === 'play') lockPointer(); }
+});
 addEventListener('blur', () => { keys.clear(); fingers.clear(); aimHeld = false; });
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('mousedown', e => {
@@ -912,8 +940,8 @@ addEventListener('mousemove', e => {
   if (mode !== 'play' || !document.pointerLockElement || Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
   look(e.movementX, e.movementY, .0022);
 });
-document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) show('relock', false); else if (mode === 'play' && !touch && !pad) pause(); });
-$('resume').onclick = play;
+document.addEventListener('pointerlockchange', onLockChange);
+$('resume').onclick = () => play();
 $('to-title').onclick = () => { show('pause', false); toTitle(); };
 
 // ---- タイトル ----
