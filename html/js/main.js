@@ -639,6 +639,7 @@ addEventListener('keydown', e => {
   if (mode === 'bag' && ['KeyI', 'Escape', 'Tab'].includes(e.code)) { sound.fx('close'); return play(); }
   if (mode === 'give' && ['KeyE', 'Escape'].includes(e.code)) { sound.fx('close'); return play(); }
   if (mode === 'travel' && e.code === 'Escape') return play();
+  if (mode === 'pause' && e.code === 'Escape') return play();
   if (mode === 'cut' && ['Space', 'Enter'].includes(e.code)) { e.preventDefault(); return skipCut(); }
   if (mode !== 'play') return;
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
