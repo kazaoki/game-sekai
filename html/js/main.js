@@ -8,7 +8,7 @@ import { Player, EYE } from './player.js';
 import * as store from './store.js';
 import { Sound } from './audio.js';
 import { Hand, cameraModel, meatModel, boneModel, leatherModel, powderModel, sashimiModel, gutsModel, leafModel, fruitModel, seedModel, flowerModel } from './hand.js';
-import { MiniMap, markColor } from './minimap.js';
+import { MiniMap, markColor, FOG } from './minimap.js';
 import { hsl } from './boxes.js';
 import { Touch } from './touch.js';
 import { Pad } from './gamepad.js';
@@ -108,6 +108,9 @@ function loadWorld(index) {
   world.setPowder(world.terrain.powders.filter(p => !(save.picked[index] || []).includes(p.id)));
   world.life.onFriend = befriend;
   map.setWorld(world);
+  // 星では、見たことのある場所だけ地図が明るくなる。地球はよく知っているので、はじめから明るい
+  if (index) save.seen[index] ??= { land: new Uint8Array(FOG * FOG), cave: new Uint8Array(FOG * FOG) };
+  map.setFog(save.seen[index] || null);
   if (!index) save.held = 'camera';
   heard = null;
   sound.play(index ? info.biome : stage >= 3 ? 'revive' : 'ruin', info.seed);
@@ -807,7 +810,7 @@ function toTitle() {
   show('note', oldSave);
   if (save?.started) $('continue').textContent = `つづきから（${planetOf(save.current).info.name}）`;
 }
-const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, id === 'powder' ? 1 : 0])), flags: {}, hint: null, keepSea: [], tastes: [], picked: {} });
+const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, id === 'powder' ? 1 : 0])), flags: {}, hint: null, keepSea: [], tastes: [], picked: {}, seen: {} });
 let oldSave = false; // 今の版では読めない、前の版のセーブがある
 async function newGame() {
   if (busy) return;
@@ -996,7 +999,7 @@ try {
   // 深い水の種がサメかイルカに決まる前に撮影した星は、図鑑と食いちがわないよう元の種のままにする
   if (save && !save.keepSea) save.keepSea = Array.from({ length: save.visited }, (_, k) => k + 1).filter(p => finds.has(`${p}:8`));
   // アイテムが2種類だったころのセーブ。ヤクソウは葉っぱとして引き継ぐ
-  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; save.picked ??= {}; }
+  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; save.picked ??= {}; save.seen ??= {}; }
 } catch { save = null; }
 save ??= { ...blank(), clock: 120 };
 loadWorld(save.current);
