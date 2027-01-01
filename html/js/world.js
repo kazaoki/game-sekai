@@ -8,6 +8,7 @@ import { Vox } from './sculpt.js';
 import { Life } from './life.js';
 import { Particles } from './particles.js';
 import { PICKUP } from './hand.js';
+import { RECIPES } from './dishes.js';
 
 export const HALF_DAY = 300; // 昼と夜、それぞれの長さ（秒）
 const DUSK = 30;             // 明るさが移り変わる時間（秒）
@@ -137,6 +138,20 @@ function flagModel(n) {
   return v.geometry(.1);
 }
 
+// 地球のテーブル。料理を置く皿が10枚のっている
+const dishSlot = i => [i % 2 ? .5 : -.5, 1.04, (i >> 1) - 2];
+function tableModel() {
+  const b = new Boxes(), wood = hsl(28, .42, .36), dark = hsl(26, .4, .26), cloth = hsl(40, .3, .88), line = hsl(14, .7, .55), plate = hsl(200, .2, .8);
+  b.add(2.2, .16, 5.3, 0, .9, 0, wood).add(1.5, .02, 5.3, 0, .99, 0, cloth).add(.08, .025, 5.3, -.68, .99, 0, line).add(.08, .025, 5.3, .68, .99, 0, line);
+  for (const x of [-.95, .95]) for (const z of [-2.45, 2.45]) b.add(.2, .82, .2, x, .41, z, dark);
+  b.add(.1, .1, 4.8, -.95, .3, 0, dark).add(.1, .1, 4.8, .95, .3, 0, dark);
+  for (let i = 0; i < RECIPES.length; i++) { const [x, , z] = dishSlot(i); b.add(.62, .03, .62, x, 1.015, z, plate); }
+  const m = new THREE.Mesh(b.geometry(), bodyMat), g = new THREE.Group();
+  m.castShadow = m.receiveShadow = true;
+  g.add(m);
+  return g;
+}
+
 function rocketModel() {
   const b = new Boxes(), white = hsl(40, .15, .88), red = hsl(14, .75, .52), dark = hsl(210, .2, .25), glass = hsl(190, .6, .62);
   const ring = (r, h, y, c) => b.add(r * 2, h, r * 1.2, 0, y, 0, c).add(r * 1.2, h, r * 2, 0, y, 0, c).add(r * 1.64, h, r * 1.64, 0, y, 0, c);
@@ -179,6 +194,8 @@ export class World {
     this.trash.push(this.particles);
     this.flags = [];
     this.pickups = []; this.pickGeo = {};
+    this.dishes = [];
+    if (this.terrain.table) { this.table = tableModel(); this.trash.push(this.table.children[0].geometry); this.scene.add(this.table); }
     this.lamp = new THREE.PointLight(LAMP, 0, 26, 1); // 洞窟で足もとを照らす明かり
     this.scene.add(this.lamp);
     this.dim = 0;
@@ -296,6 +313,18 @@ export class World {
     this.particles.burst(26, { x: p.x, y: p.y + .6, z: p.z }, 3.4, i => ({ life: .5 + Math.random() * .5, size: .1, grav: 4, color: hsl(46, 1, i % 3 ? .6 : .85) }));
   }
 
+  // テーブルに並べる料理。ids は作った料理
+  setDishes(ids) {
+    if (!this.table) return;
+    this.dishes.forEach(d => { this.table.remove(d); d.geometry.dispose(); });
+    this.dishes = ids.map(id => {
+      const i = RECIPES.findIndex(r => r.id === id), m = new THREE.Mesh(RECIPES[i].make().body, bodyMat);
+      m.castShadow = true; m.position.set(...dishSlot(i)); m.rotation.y = i * 1.3;
+      this.table.add(m);
+      return m;
+    });
+  }
+
   // 時刻に合わせて、空の色・光・太陽と月を動かす
   light(px, py, pz) {
     const T = this.clock % (HALF_DAY * 2), n = this.tones, ease = x => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); };
@@ -359,6 +388,12 @@ export class World {
     this.sky.position.set(px, py, pz);
     this.light(px, py, pz);
     this.rocket.position.set(px + wrapDelta(t.rocket.x - px), t.rocket.y + this.rocketLift, pz + wrapDelta(t.rocket.z - pz));
+    if (this.table) {
+      const b = t.table;
+      this.table.position.set(px + wrapDelta(b.x - px), b.y, pz + wrapDelta(b.z - pz));
+      // 全部そろったら、テーブルがきらめく
+      if (this.dishes.length === RECIPES.length && Math.random() < dt * 14) this.particles.emit({ x: b.x + (Math.random() - .5) * 2, y: b.y + 1.2, z: b.z + (Math.random() - .5) * 5, vy: .7 + Math.random(), life: 1, size: .07, color: hsl(46 + Math.random() * 40, 1, .72) });
+    }
     for (const f of this.flags) f.m.position.set(px + wrapDelta(f.x - px), f.y, pz + wrapDelta(f.z - pz));
     for (const p of this.pickups) {
       p.g.visible = Math.hypot(wrapDelta(p.x - px), wrapDelta(p.z - pz)) < VIEW.r;

@@ -68,7 +68,7 @@ footer a { color: #9fe3b8; }
 </header>
 <nav aria-label="目次"><ul>
   <li><a href="#story">ものがたり</a></li><li><a href="#controls">操作</a></li><li><a href="#phone">スマホ</a></li><li><a href="#screen">画面</a></li><li><a href="#photo">撮影</a></li><li><a href="#life">生き物と植物</a></li>
-  <li><a href="#pad">ゲームパッド</a></li><li><a href="#places">洞窟と水の中</a></li><li><a href="#tools">花火と旗</a></li><li><a href="#weapon">武器</a></li><li><a href="#earth">地球</a></li><li><a href="#save">保存と困ったとき</a></li>
+  <li><a href="#pad">ゲームパッド</a></li><li><a href="#places">洞窟と水の中</a></li><li><a href="#tools">花火と旗</a></li><li><a href="#weapon">武器</a></li><li><a href="#cook">料理</a></li><li><a href="#earth">地球</a></li><li><a href="#save">保存と困ったとき</a></li>
 </ul></nav>
 
 <main>
@@ -103,7 +103,7 @@ footer a { color: #9fe3b8; }
       <tr><th><kbd>T</kbd></th><td>旗を立てる。旗のそばで押すと抜く</td></tr>
       <tr><th><kbd>N</kbd></th><td>ミニマップに映る広さを切り替える</td></tr>
       <tr><th><kbd>Tab</kbd> / <kbd>I</kbd></th><td>図鑑 / 持ち物</td></tr>
-      <tr><th><kbd>E</kbd></th><td>ロケットに乗る（近くにいるとき）。生き物に好物をあげる</td></tr>
+      <tr><th><kbd>E</kbd></th><td>ロケットに乗る（近くにいるとき）。生き物に好物をあげる。地球のテーブルで料理する</td></tr>
       <tr><th><kbd>R</kbd></th><td>ロケットのそばに戻る。道に迷ったときに</td></tr>
       <tr><th><kbd>Space</kbd> / <kbd>Enter</kbd></th><td>ロケットの離陸・着陸の演出を飛ばす（スマホでは右下の「スキップ」）</td></tr>
       <tr><th><kbd>M</kbd> / <kbd>Esc</kbd></th><td>音を消す・出す / ひとやすみ（音量もここで変えられる）。ひとやすみ中にもう一度 <kbd>Esc</kbd> で探検に戻る</td></tr>
@@ -123,7 +123,7 @@ footer a { color: #9fe3b8; }
       <tr><th>LT を押している間</th><td>カメラを構える</td></tr>
       <tr><th>RT</th><td>構えているときは撮影。武器を持っているときは攻撃</td></tr>
       <tr><th>Y</th><td>カメラと武器を持ち替える</td></tr>
-      <tr><th>X</th><td>ロケットに乗る・旗を抜く・好物をあげる（画面に出ているもの）</td></tr>
+      <tr><th>X</th><td>ロケットに乗る・料理する・旗を抜く・好物をあげる（画面に出ているもの）</td></tr>
       <tr><th>RB</th><td>ヒント花火（もう一度押すと打ち上げ）</td></tr>
       <tr><th>LB</th><td>旗を立てる。旗のそばで押すと抜く</td></tr>
       <tr><th>十字キー ↑ / →</th><td>図鑑 / 持ち物</td></tr>
@@ -246,8 +246,49 @@ footer a { color: #9fe3b8; }
   <h2>武器とアイテム</h2>
   <div class="row">
     <figure><img src="manual/sword.jpg" alt="剣を手に持った画面"><figcaption>地上では剣、水中ではヤリに自動で切り替わる</figcaption></figure>
-    <div><p><kbd>Q</kbd> で武器に持ち替え、左クリックで攻撃する。めずらしい種や体の大きな種ほど、倒すまでに何度も当てる必要がある。</p><p>陸や空の生き物を倒すと<strong>肉・骨・革</strong>、水の生き物を倒すと<strong>刺し身・骨・革・内臓</strong>、植物を刈ると<strong>葉っぱ・果実・種・花</strong>のどれか1つが手に入る。どの相手からも、まれに<strong>香辛料</strong>が出る。何も手に入らないこともある。生き物の好物になるものが多く、持ち物（<kbd>I</kbd>）で数を確かめられる。骨・革・内臓の使い道は、まだない。</p><p>倒した種は図鑑にのらない。攻撃された生き物は、こちらを見ると逃げるようになる。倒しても10分ほどたつと、離れた場所にまた現れる。</p><p>地球では武器を持てない。</p></div>
+    <div><p><kbd>Q</kbd> で武器に持ち替え、左クリックで攻撃する。めずらしい種や体の大きな種ほど、倒すまでに何度も当てる必要がある。</p><p>陸や空の生き物を倒すと<strong>肉・骨・革</strong>、水の生き物を倒すと<strong>刺し身・骨・革・内臓</strong>、植物を刈ると<strong>葉っぱ・果実・種・花</strong>のどれか1つが手に入る。どの相手からも、まれに<strong>香辛料</strong>が出る。何も手に入らないこともある。生き物の好物になるものが多く、持ち物（<kbd>I</kbd>）で数を確かめられる。生き物にあげないものも、<a href="#cook">料理</a>の材料になる（革の使い道は、まだない）。</p><p>倒した種は図鑑にのらない。攻撃された生き物は、こちらを見ると逃げるようになる。倒しても10分ほどたつと、離れた場所にまた現れる。</p><p>地球では武器を持てない。</p></div>
   </div>
+</section>
+
+<section id="cook">
+  <h2>料理</h2>
+  <div class="row">
+    <figure><img src="manual/cook.jpg" alt="地球のロケットの横にあるテーブル。作った料理が皿にのって並んでいる"><figcaption>作った料理は、テーブルに並んでいく</figcaption></figure>
+    <div><p>地球のロケットのすぐ横に、皿が10枚のった大きなテーブルがある。そばで <kbd>E</kbd>（ゲームパッドは X、スマホでは「料理する」）を押すと、持っている材料で料理が作れる。</p><p>作った料理はテーブルに並び、もう一度作ることはない。<strong>10種類すべてを並べる</strong>のが目標。そろうとテーブルがきらめく。</p><p>材料は星を旅して集める。足りないものは料理の画面に赤い字で出る。</p></div>
+  </div>
+  <h3 style="margin-top:34px">料理の一覧</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>料理</th><th>材料</th></tr></thead>
+    <tbody>
+      <tr><th>焼き肉</th><td>肉 2、香辛料 1</td></tr>
+      <tr><th>骨のスープ</th><td>骨 2、葉っぱ 2</td></tr>
+      <tr><th>刺し身の盛り合わせ</th><td>刺し身 3、葉っぱ 1</td></tr>
+      <tr><th>フルーツサラダ</th><td>果実 2、葉っぱ 2、花 1</td></tr>
+      <tr><th>種のパン</th><td>種 3、<strong>岩塩</strong> 1</td></tr>
+      <tr><th>ハチミツの焼き菓子</th><td>種 2、果実 1、<strong>ハチミツ</strong> 1</td></tr>
+      <tr><th>火山カレー</th><td>肉 1、香辛料 2、<strong>火山トウガラシ</strong> 1</td></tr>
+      <tr><th>かき氷</th><td>果実 2、<strong>天然氷</strong> 1</td></tr>
+      <tr><th>花のキャンディ</th><td>花 2、<strong>結晶ざとう</strong> 1</td></tr>
+      <tr><th>トリュフの煮込み</th><td>内臓 1、骨 1、香辛料 1、<strong>星トリュフ</strong> 1</td></tr>
+    </tbody>
+  </table></div>
+  <h3 style="margin-top:34px">材料の集めかた</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>材料</th><th>手に入れかた</th></tr></thead>
+    <tbody>
+      <tr><th>肉・骨</th><td>陸や空の生き物を倒す</td></tr>
+      <tr><th>刺し身・骨・内臓</th><td>水の生き物を倒す</td></tr>
+      <tr><th>葉っぱ・果実・種・花</th><td>植物を刈る</td></tr>
+      <tr><th>香辛料</th><td>生き物を倒すか植物を刈ると、まれに出る</td></tr>
+      <tr><th>ハチミツ</th><td><strong>森の星</strong>の地上に落ちている</td></tr>
+      <tr><th>岩塩</th><td><strong>砂の星</strong>の地上に落ちている</td></tr>
+      <tr><th>天然氷</th><td><strong>氷の星</strong>の地上に落ちている</td></tr>
+      <tr><th>火山トウガラシ</th><td><strong>火山の星</strong>の地上に落ちている</td></tr>
+      <tr><th>結晶ざとう</th><td><strong>結晶の星</strong>の地上に落ちている</td></tr>
+      <tr><th>星トリュフ</th><td><strong>きのこの星</strong>の地上に落ちている</td></tr>
+    </tbody>
+  </table></div>
+  <p style="margin-top:16px">太字の6つは<strong>星の特産品</strong>で、その種類の星でしか手に入らない。1つの星に5個ずつ、先を光らせて落ちているので、近づいて拾おう。星の種類は、行き先を選ぶ画面や画面左上の星の名前の横に出る。最初の6つの星で、6種類すべての星をめぐれる。</p>
 </section>
 
 <section id="earth">

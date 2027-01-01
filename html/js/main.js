@@ -7,6 +7,7 @@ import { FOLLOWERS } from './life.js';
 import { Player, EYE } from './player.js';
 import * as store from './store.js';
 import { Sound } from './audio.js';
+import { RECIPES } from './dishes.js';
 import { Hand, cameraModel, meatModel, boneModel, leatherModel, powderModel, flagItemModel, spiceModel, honeyModel, saltModel, iceModel, chiliModel, sugarModel, truffleModel, sashimiModel, gutsModel, leafModel, fruitModel, seedModel, flowerModel } from './hand.js';
 import { MiniMap, markColor, FOG } from './minimap.js';
 import { hsl } from './boxes.js';
@@ -78,7 +79,7 @@ async function persist() {
 let saveTimer = 0;
 async function autosave() {
   saveTimer = 0;
-  if (busy || !save.started || !['play', 'pause', 'book', 'bag', 'give', 'travel'].includes(mode)) return;
+  if (busy || !save.started || !['play', 'pause', 'book', 'bag', 'give', 'cook', 'travel'].includes(mode)) return;
   const r = v => Math.round(v * 100) / 100, p = player;
   const pos = { planet: save.current, x: r(p.x), y: r(p.y), z: r(p.z), yaw: r(p.yaw), pitch: r(p.pitch) };
   if (JSON.stringify(pos) === JSON.stringify(save.pos)) return;
@@ -105,6 +106,7 @@ function loadWorld(index) {
   world.prepare(player.x, player.z);
   findView();
   world.setFlags(flagsHere());
+  world.setDishes(save.dishes);
   world.setPickups([...world.terrain.powders, ...world.terrain.drops].filter(p => !(save.picked[index] || []).includes(p.id)));
   world.life.onFriend = befriend;
   map.setWorld(world);
@@ -150,7 +152,7 @@ function story(lines) {
 const fade = async clear => { $('fade').classList.toggle('clear', clear); await wait(620); };
 
 function play() {
-  for (const id of ['title', 'story', 'pause', 'travel', 'book', 'bag', 'give']) show(id, false);
+  for (const id of ['title', 'story', 'pause', 'travel', 'book', 'bag', 'give', 'cook']) show(id, false);
   show('hud');
   mode = 'play';
   sound.quiet(false);
@@ -249,8 +251,8 @@ const HELD = { camera: '転送カメラ', sword: '剣', spear: 'ヤリ' };
 const ITEMS = {
   meat: { name: '肉', make: meatModel, text: '陸や空の生き物をたおすと手に入ることがある。ずっしりと重い。狩りをする生き物の好物。' },
   sashimi: { name: '刺し身', make: sashimiModel, text: '水の生き物をたおすと手に入ることがある。つやつやと光っている。水の中で狩りをする生き物の好物。' },
-  guts: { name: '内臓', make: gutsModel, text: '水の生き物をたおすと手に入ることがある。ぬるりとしている。使い道はまだ分からない。' },
-  bone: { name: '骨', make: boneModel, text: '生き物をたおすと手に入ることがある。かたくて、たたくと澄んだ音がする。使い道はまだ分からない。' },
+  guts: { name: '内臓', make: gutsModel, text: '水の生き物をたおすと手に入ることがある。ぬるりとしている。煮込み料理の材料になる。' },
+  bone: { name: '骨', make: boneModel, text: '生き物をたおすと手に入ることがある。かたくて、たたくと澄んだ音がする。料理のだしになる。' },
   leather: { name: '革', make: leatherModel, text: '生き物をたおすと手に入ることがある。しなやかで丈夫。使い道はまだ分からない。' },
   leaf: { name: '葉っぱ', make: leafModel, text: '植物を刈りとると手に入ることがある。すっとするにおいがする。好物にする生き物が多い。' },
   fruit: { name: '果実', make: fruitModel, text: '植物を刈りとると手に入ることがある。あまい香りがする。好物にする生き物がいる。' },
@@ -322,6 +324,41 @@ function openBag() {
   show('bag');
 }
 $('bag-close').onclick = play;
+
+// ---- 料理 ----
+// 地球のテーブルのそばで、持っている材料から料理を作る。作った料理はテーブルに並び、全部そろえるのが目標
+const nearTable = () => { const b = world.terrain.table; return !!b && Math.abs(wrapDelta(b.x - player.x)) < 3.2 && Math.abs(wrapDelta(b.z - player.z)) < 3.7 && Math.abs(player.y - b.y) < 2.5; };
+const canCook = r => Object.entries(r.need).every(([id, n]) => save.items[id] >= n);
+const dishIcon = r => portrait.picture(`dish:${r.id}`, r.make);
+function drawCook() {
+  $('cook-count').textContent = `${save.dishes.length} / ${RECIPES.length}`;
+  $('dishes').innerHTML = RECIPES.map(r => {
+    const made = save.dishes.includes(r.id), ok = !made && canCook(r);
+    const need = Object.entries(r.need).map(([id, n]) => made ? `${ITEMS[id].name} ${n}` : `<span class="${save.items[id] >= n ? 'has' : 'lack'}">${ITEMS[id].name} ${Math.min(save.items[id], n)}/${n}</span>`).join('　');
+    return `<li data-cook="${r.id}" class="${made ? 'made' : ok ? 'ok' : 'short'}" ${ok ? 'role="button" tabindex="0"' : ''}><img src="${dishIcon(r)}" alt=""><div><b>${r.name}${made ? '　✔ 作った' : ok ? '　作れる' : ''}</b><p>${need}</p></div></li>`;
+  }).join('');
+}
+function openCook() {
+  mode = 'cook'; release(); autosave(); sound.fx('open');
+  drawCook();
+  show('cook');
+}
+function cook(id) {
+  const r = RECIPES.find(q => q.id === id);
+  if (!r || save.dishes.includes(id)) return;
+  if (!canCook(r)) { sound.fx('denied'); return toast('材料が足りない', Object.entries(r.need).filter(([k, n]) => save.items[k] < n).map(([k, n]) => `${ITEMS[k].name}があと${n - save.items[k]}`).join('、')); }
+  for (const [k, n] of Object.entries(r.need)) save.items[k] -= n;
+  save.dishes.push(id);
+  world.setDishes(save.dishes);
+  sound.fx('cook');
+  const all = save.dishes.length === RECIPES.length;
+  toast(`${r.name}ができた`, `テーブルに並べた（${save.dishes.length} / ${RECIPES.length}）`, dishIcon(r));
+  if (all) { toast('すべての料理がそろった！', 'テーブルいっぱいのごちそうだ'); sound.fx('clear'); }
+  persist();
+  drawCook();
+}
+$('dishes').onclick = e => { const li = e.target.closest('li'); if (li) cook(li.dataset.cook); };
+$('cook-close').onclick = play;
 
 // ロケットのそばに戻る
 function goHome() {
@@ -670,7 +707,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') return toggleMute();
   if (mode === 'book' && (e.code === 'Tab' || e.code === 'Escape')) { sound.fx('close'); return play(); }
   if (mode === 'bag' && ['KeyI', 'Escape', 'Tab'].includes(e.code)) { sound.fx('close'); return play(); }
-  if (mode === 'give' && ['KeyE', 'Escape'].includes(e.code)) { sound.fx('close'); return play(); }
+  if (['give', 'cook'].includes(mode) && ['KeyE', 'Escape'].includes(e.code)) { sound.fx('close'); return play(); }
   if (mode === 'travel' && e.code === 'Escape') return play();
   if (mode === 'pause' && e.code === 'Escape') return play();
   if (mode === 'cut' && ['Space', 'Enter'].includes(e.code)) { e.preventDefault(); return skipCut(); }
@@ -684,7 +721,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyT') toggleFlag();
   if (e.code === 'KeyH') firework();
   if (e.code === 'KeyN') { map.toggle(); sound.fx('click'); }
-  if (e.code === 'KeyE') nearRocket() ? openTravel() : feed();
+  if (e.code === 'KeyE') nearTable() ? openCook() : nearRocket() ? openTravel() : feed();
   if (e.code === 'KeyR') goHome();
 });
 
@@ -699,7 +736,7 @@ const ACTS = {
   sub: () => aiming() ? aimToggle = false : switchHand(),
   book: openBook, bag: openBag, fire: firework, flag: toggleFlag, pause,
   map: () => { map.toggle(); sound.fx('click'); },
-  prompt: () => nearRocket() ? openTravel() : flagNear() ? toggleFlag() : feed(),
+  prompt: () => nearTable() ? openCook() : nearRocket() ? openTravel() : flagNear() ? toggleFlag() : feed(),
 };
 const fingers = new Touch($('view'), $('pad'), $('stick'), [$('map'), $('prompt'), $('card')], { look: (dx, dy) => mode === 'play' && look(dx, dy, .0052), act: name => mode === 'play' && ACTS[name]() });
 function setTouch(on) {
@@ -735,7 +772,7 @@ function choices() {
 }
 function padBack() {
   if (mode === 'title') return show('confirm', false);
-  if (['book', 'bag', 'give', 'travel', 'pause'].includes(mode)) { sound.fx('close'); play(); }
+  if (['book', 'bag', 'give', 'cook', 'travel', 'pause'].includes(mode)) { sound.fx('close'); play(); }
 }
 function padMenu(g, dt) {
   const list = choices(), at = list.indexOf(document.activeElement), tilt = Math.abs(g.ly) > Math.abs(g.lx) ? g.ly : g.lx;
@@ -819,7 +856,7 @@ function toTitle() {
   show('note', oldSave);
   if (save?.started) $('continue').textContent = `つづきから（${planetOf(save.current).info.name}）`;
 }
-const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, { powder: 1, flag: 3 }[id] || 0])), flags: {}, hint: null, keepSea: [], tastes: [], picked: {}, seen: {} });
+const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, { powder: 1, flag: 3 }[id] || 0])), flags: {}, hint: null, keepSea: [], tastes: [], dishes: [], picked: {}, seen: {} });
 let oldSave = false; // 今の版では読めない、前の版のセーブがある
 async function newGame() {
   if (busy) return;
@@ -978,9 +1015,9 @@ function loop(now) {
     $('home').firstElementChild.style.transform = `rotate(${Math.atan2(dx, -dz) + player.yaw}rad)`;
     $('home').lastElementChild.textContent = `ロケット ${Math.round(Math.hypot(dx, dz))}m`;
     drawClock();
-    const near = nearRocket(), flag = !near && flagNear();
-    const pet = !near && !flag && !aim && mode === 'play' && feedTarget();
-    const [key, say] = near ? ['E', 'ロケットに乗る'] : flag ? ['T', '旗を抜く'] : pet ? feedSay(pet) : ['', ''];
+    const table = nearTable(), near = !table && nearRocket(), flag = !table && !near && flagNear();
+    const pet = !table && !near && !flag && !aim && mode === 'play' && feedTarget();
+    const [key, say] = table ? ['E', '料理する'] : near ? ['E', 'ロケットに乗る'] : flag ? ['T', '旗を抜く'] : pet ? feedSay(pet) : ['', ''];
     show('prompt', !!say && !aim);
     const html = `${touch || !key ? '' : `<kbd>${pad ? PAD_KEY[key] : key}</kbd>`}${say}`;
     if (say && html !== promptText) $('prompt').innerHTML = promptText = html;
@@ -1008,7 +1045,7 @@ try {
   // 深い水の種がサメかイルカに決まる前に撮影した星は、図鑑と食いちがわないよう元の種のままにする
   if (save && !save.keepSea) save.keepSea = Array.from({ length: save.visited }, (_, k) => k + 1).filter(p => finds.has(`${p}:8`));
   // アイテムが2種類だったころのセーブ。ヤクソウは葉っぱとして引き継ぐ
-  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; save.picked ??= {}; save.seen ??= {}; }
+  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; save.dishes ??= []; save.picked ??= {}; save.seen ??= {}; }
 } catch { save = null; }
 save ??= { ...blank(), clock: 120 };
 loadWorld(save.current);

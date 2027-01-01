@@ -86,7 +86,9 @@ h1 { font-size: clamp(36px, 8vw, 92px); line-height: 1.1; letter-spacing: .08em;
 .items { list-style: none; padding: 0; width: min(1000px, 100%); display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .items li { flex: 0 1 495px; display: flex; gap: 18px; align-items: center; padding: 10px 18px 10px 10px; text-align: left; background: var(--paper); color: var(--ink); border-radius: 8px; }
 .items img { width: 104px; border-radius: 4px; background: #c5d1c8; } .items b { font-size: 18px; } .items p { font-size: 14px; }
-.items li[data-give] { cursor: pointer; } .items li[data-give]:hover, .items li[data-give]:focus-visible { outline: 3px solid var(--leaf); }
+.items li[data-give], .items li.ok { cursor: pointer; } .items li[data-give]:hover, .items li[data-give]:focus-visible, .items li.ok:hover, .items li.ok:focus-visible { outline: 3px solid var(--leaf); }
+#dishes li { padding-block: 6px; } #dishes img { width: 76px; } #dishes li.short { opacity: .62; } #dishes li.made { background: #cfe3c4; } #dishes li.ok b { color: #2f6b3a; }
+#dishes .lack { color: #a8442e; } #cook { gap: 14px; } #cook .note { font-size: 14px; margin: -6px 0 0; }
 
 #book { position: fixed; inset: 0; background: #0f1c26b3; display: grid; place-items: center; padding: 3vmin; }
 #pages { width: min(1120px, 100%); height: min(720px, 100%); display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1.5fr) minmax(0, 1fr); background: var(--paper); color: var(--ink); border-radius: 10px; overflow: hidden; }

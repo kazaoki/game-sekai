@@ -287,6 +287,15 @@ export function buildTerrain(info, earthStage = 0) {
   };
   if (info.biome) { scatter('flag', 8, 34, 22); scatter(SPECIAL[info.biome], 5, 44, 23, 'x'); }
 
+  // 地球：料理を並べるテーブル。ロケットの横の、ならした地面に置く（2×5ブロック。乗ることもできる）
+  if (!info.biome) {
+    const tx = Math.floor(t.rocket.x) + 6, tz = Math.floor(t.rocket.z), under = [];
+    for (let dx = 0; dx < 2; dx++) for (let dz = -2; dz <= 2; dz++) under.push(cell(tx + dx, tz + dz));
+    const y = Math.max(...under.map(c => H[c]));
+    for (const c of under) t.trunk[c] = y - H[c] + 1;
+    t.table = { x: wrap(tx + 1), y, z: wrap(tz + .5) };
+  }
+
   t.height = (x, z) => H[cell(x, z)];
   t.solid = (x, y, z) => { const c = cell(x, z); return y < H[c] && !(y >= F[c] && y < C[c]); };
   t.blocked = (x, y, z) => { const c = cell(x, z); return y < H[c] + t.trunk[c] && !(y >= F[c] && y < C[c]); };
