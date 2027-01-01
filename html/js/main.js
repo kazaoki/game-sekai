@@ -7,7 +7,7 @@ import { FOLLOWERS } from './life.js';
 import { Player, EYE } from './player.js';
 import * as store from './store.js';
 import { Sound } from './audio.js';
-import { Hand, cameraModel, meatModel, boneModel, leatherModel, powderModel, flagItemModel, sashimiModel, gutsModel, leafModel, fruitModel, seedModel, flowerModel } from './hand.js';
+import { Hand, cameraModel, meatModel, boneModel, leatherModel, powderModel, flagItemModel, spiceModel, honeyModel, saltModel, iceModel, chiliModel, sugarModel, truffleModel, sashimiModel, gutsModel, leafModel, fruitModel, seedModel, flowerModel } from './hand.js';
 import { MiniMap, markColor, FOG } from './minimap.js';
 import { hsl } from './boxes.js';
 import { Touch } from './touch.js';
@@ -258,9 +258,16 @@ const ITEMS = {
   powder: { name: '火薬', make: powderModel, tool: true, text: '洞窟の奥に落ちている。ヒント花火を1発打ち上げるのに1つ使う。' },
   flag: { name: '旗', make: flagItemModel, tool: true, text: '地面に立てて目印にする。地上に落ちているのを拾うと増える。立てた旗を抜くと手もとに戻る。' },
   flower: { name: '花', make: flowerModel, text: '植物を刈りとると手に入ることがある。つんでもしばらく色あせない。好物にする生き物は少ない。' },
+  spice: { name: '香辛料', make: spiceModel, text: '生き物をたおしたり、植物を刈りとったりすると、まれに手に入る。つんと鼻にくる香り。' },
+  honey: { name: 'ハチミツ', make: honeyModel, text: '森の星の特産品。地上に落ちている。とろりとして、こがね色に光る。' },
+  salt: { name: '岩塩', make: saltModel, text: '砂の星の特産品。地上に落ちている。うす桃色で、なめるとしょっぱい。' },
+  ice: { name: '天然氷', make: iceModel, text: '氷の星の特産品。地上に落ちている。なぜか、いつまでもとけない。' },
+  chili: { name: '火山トウガラシ', make: chiliModel, text: '火山の星の特産品。地上に落ちている。さわるだけで指先が熱くなる。' },
+  sugar: { name: '結晶ざとう', make: sugarModel, text: '結晶の星の特産品。地上に落ちている。かじると、しゃりっとあまい。' },
+  truffle: { name: '星トリュフ', make: truffleModel, text: 'きのこの星の特産品。地上に落ちている。土と夜空のにおいがする。' },
 };
 // たおしたときに手に入るものと、その割合（%）。残りは「なし」
-const DROPS = { animal: { meat: 40, bone: 20, leather: 20 }, fish: { sashimi: 35, bone: 15, leather: 15, guts: 15 }, plant: { leaf: 40, seed: 20, fruit: 15, flower: 10 } };
+const DROPS = { animal: { meat: 40, bone: 20, leather: 20, spice: 8 }, fish: { sashimi: 35, bone: 15, leather: 15, guts: 15, spice: 6 }, plant: { leaf: 40, seed: 20, fruit: 15, flower: 10, spice: 8 } };
 function dropOf(def) {
   let n = Math.random() * 100;
   for (const [id, rate] of Object.entries(DROPS[!def.animal ? 'plant' : def.zone === 'water' ? 'fish' : 'animal'])) if ((n -= rate) < 0) return id;
@@ -343,7 +350,7 @@ function toggleFlag() {
 }
 
 // ---- 落ちているもの ----
-// 洞窟の火薬や地上の旗は、近づくと拾う。一度拾った場所には、もう出ない
+// 洞窟の火薬や、地上の旗・星の特産品は、近づくと拾う。一度拾った場所には、もう出ない
 function pickUp() {
   const p = world.pickups.find(q => Math.hypot(wrapDelta(q.x - player.x), wrapDelta(q.z - player.z)) < 1.5 && Math.abs(q.y - player.y) < 2.5);
   if (!p) return;

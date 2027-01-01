@@ -18,6 +18,8 @@ export const cell = (x, z) => wrap(Math.floor(z)) * SIZE + wrap(Math.floor(x));
 export const KIND = { GROUND: 0, FEATURE: 1, GLOW: 2, RUIN: 3 };
 
 // 色は [色相, 彩度, 明度]
+// 星の種類ごとの特産品。その種類の星の地上にだけ落ちている
+export const SPECIAL = { forest: 'honey', desert: 'salt', ice: 'ice', volcano: 'chili', crystal: 'sugar', fungus: 'truffle' };
 export const BIOMES = {
   forest: {
     label: '森の星', water: 12, waterColor: 0x2f8f9d,
@@ -274,16 +276,16 @@ export function buildTerrain(info, earthStage = 0) {
 
   // 地上に落ちているもの。歩いて行ける地面に、たがいに離して置く（地形づくりとは別の乱数を使う）
   t.drops = [];
-  const scatter = (kind, count, gap, salt) => {
+  const scatter = (kind, count, gap, salt, tag = kind[0]) => {
     const pr = new Rng(hash(info.seed, salt)), mine = [];
     for (let tries = 0; tries < 6000 && mine.length < count; tries++) {
       const px = pr.int(0, SIZE - 1), pz = pr.int(0, SIZE - 1), c = cell(px, pz), far = q => Math.hypot(wrapDelta(q.x - px), wrapDelta(q.z - pz));
       if (!r.seen[c] || K[c] || dry[c] || H[c] <= water || far(t.rocket) < 14 || mine.some(q => far(q) < gap) || t.drops.some(q => far(q) < 6)) continue;
-      mine.push({ id: `${kind[0]}${mine.length}`, kind, x: px + .5, y: H[c], z: pz + .5 });
+      mine.push({ id: `${tag}${mine.length}`, kind, x: px + .5, y: H[c], z: pz + .5 });
     }
     t.drops.push(...mine);
   };
-  if (info.biome) scatter('flag', 8, 34, 22);
+  if (info.biome) { scatter('flag', 8, 34, 22); scatter(SPECIAL[info.biome], 5, 44, 23, 'x'); }
 
   t.height = (x, z) => H[cell(x, z)];
   t.solid = (x, y, z) => { const c = cell(x, z); return y < H[c] && !(y >= F[c] && y < C[c]); };

@@ -113,8 +113,64 @@ export function flagItemModel() {
   g.ball(0, 23.5, 0, 1.7, 1.7, 1.7, hsl(46, 1, .62));
   return { body: v.geometry(.045), glow: g.geometry(.045, [0, 0, 0], 1.4), limbs: [] };
 }
+// 星の特産品。地上に落ちていて、遠くからでも分かるよう一部が光る
+const lit = (v, g) => ({ body: v.geometry(.045), glow: g.geometry(.045, [0, 0, 0], 1.4), limbs: [] });
+export function honeyModel() {
+  const v = new Vox(), g = new Vox(), amber = hsl(38, .9, .5), deep = hsl(30, .85, .4), lid = hsl(28, .35, .3);
+  // ハチミツのつぼ
+  for (let y = 0; y <= 13; y++) { const r = 4.4 + Math.sin(y / 13 * Math.PI) * 2.6; v.ball(0, y, 0, r, .5, r, y > 8 ? amber : deep); }
+  v.ball(0, 14, 0, 4.6, 1, 4.6, lid).ball(0, 16, 0, 1.6, 1.4, 1.6, lid);
+  g.ball(-2, 9, 6.2, 1.6, 3, .6, hsl(46, 1, .7)).ball(3, 19.5, 0, 1.4, 1.4, 1.4, hsl(46, 1, .62));
+  return lit(v, g);
+}
+export function saltModel() {
+  const v = new Vox(), g = new Vox(), pink = hsl(12, .55, .8), white = hsl(20, .3, .93), shade = hsl(10, .4, .66);
+  // うす桃色の岩塩のかたまり
+  for (const [cx, cz, w, h] of [[0, 0, 5, 12], [-6, 2, 3, 7], [5, -3, 3, 8], [3, 5, 2, 5]]) for (let x = -w; x <= w; x++) for (let z = -w; z <= w; z++) for (let y = 0; y <= h - Math.max(0, Math.abs(x) + Math.abs(z) - w); y++) v.set(cx + x, y, cz + z, y === h ? white : (x + z + y + 60) % 5 === 0 ? shade : pink);
+  g.ball(0, 14.5, 0, 1.6, 1.6, 1.6, hsl(10, 1, .8));
+  return lit(v, g);
+}
+export function iceModel() {
+  const v = new Vox(), g = new Vox(), blue = hsl(195, .7, .78), pale = hsl(190, .6, .92), deep = hsl(205, .7, .6);
+  // すきとおった氷の柱
+  for (const [cx, cz, w, h] of [[0, 0, 3, 18], [-5, 3, 2, 10], [5, -2, 2, 12], [2, 5, 2, 7]]) for (let y = 0; y <= h; y++) { const r = y > h - 4 ? Math.max(0, w - (y - h + 4)) : w; for (let x = -r; x <= r; x++) for (let z = -r; z <= r; z++) v.set(cx + x, y, cz + z, x === -r || z === r ? pale : y < 3 ? deep : blue); }
+  g.ball(0, 19.5, 0, 1.5, 1.5, 1.5, hsl(190, 1, .85)).ball(5, 13.5, -2, 1, 1, 1, hsl(190, 1, .85));
+  return lit(v, g);
+}
+export function chiliModel() {
+  const v = new Vox(), g = new Vox(), hot = hsl(6, .9, .5), tip = hsl(24, 1, .55), stem = hsl(110, .5, .36);
+  // 赤くそり返ったトウガラシ。先が熱で光る
+  for (const [ox, rot] of [[-4, 0], [4, 1.9]]) {
+    const c = Math.cos(rot), s = Math.sin(rot);
+    v.line([ox, 15, 0], [ox + c * 9, 3, s * 9], 3, 1, hot, k => [0, Math.sin(k * Math.PI) * -3, 0]).line([ox, 15, 0], [ox - c * 2, 20, -s * 2], 1, .8, stem);
+    g.ball(ox + c * 9.6, 2, s * 9.6, 1.5, 1.5, 1.5, tip);
+  }
+  return lit(v, g);
+}
+export function sugarModel() {
+  const v = new Vox(), g = new Vox(), white = hsl(285, .35, .92), violet = hsl(280, .55, .76);
+  // 花のように開いた、結晶ざとう
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, r = i % 2 ? 7 : 5; v.line([0, 0, 0], [Math.cos(a) * r, i % 2 ? 9 : 14, Math.sin(a) * r], 2.4, .8, (x, y) => y % 4 === 0 ? violet : white); }
+  v.line([0, 0, 0], [0, 19, 0], 2.8, 1, (x, y) => y % 4 === 0 ? violet : white);
+  g.ball(0, 20.5, 0, 1.6, 1.6, 1.6, hsl(290, 1, .85));
+  return lit(v, g);
+}
+export function truffleModel() {
+  const v = new Vox(), g = new Vox(), dark = hsl(265, .25, .2), mid = hsl(270, .25, .3), star = hsl(52, 1, .7);
+  // 黒くごつごつしたかたまりに、星のような粒が光る
+  v.ball(0, 6, 0, 7, 6, 7, (x, y, z) => (x * 7 + y * 3 + z * 5 + 90) % 4 ? dark : mid).ball(5, 8, 3, 4, 4, 4, dark).ball(-5, 5, -3, 4, 4, 4, mid).ball(-2, 11, 3, 3.4, 3, 3.4, dark);
+  for (const [x, y, z] of [[0, 12.4, 0], [7.4, 6, 0], [-7.4, 7, 1], [2, 8, 7.4], [-3, 5, -7.4], [6, 11.4, 4], [-4, 13.6, 4]]) g.set(x, y, z, star).set(x + 1, y, z, star).set(x, y, z + 1, star).set(x, y + 1, z, star);
+  return lit(v, g);
+}
 // 落ちているものの形
-export const PICKUP = { powder: powderModel, flag: flagItemModel };
+export const PICKUP = { powder: powderModel, flag: flagItemModel, honey: honeyModel, salt: saltModel, ice: iceModel, chili: chiliModel, sugar: sugarModel, truffle: truffleModel };
+export function spiceModel() {
+  const v = new Vox(), bag = hsl(34, .4, .6), tie = hsl(12, .7, .45), red = hsl(14, .85, .5), gold = hsl(40, .9, .55);
+  // 口をしばった小袋と、こぼれた粒
+  v.ball(0, -3, 0, 8, 8, 6, (x, y) => (x + y + 40) % 6 === 0 ? hsl(34, .35, .5) : bag).ball(0, 5, 0, 3, 1.4, 2.6, tie).ball(0, 8, 0, 4.4, 2.4, 3, bag);
+  for (const [x, y, z, c] of [[-10, -10, 3, red], [-7, -11, 5, gold], [9, -10, 4, red], [11, -11, 2, gold], [6, -11, 6, red], [-12, -11, 1, gold]]) v.ball(x, y, z, 1.2, 1.2, 1.2, c);
+  return item(v);
+}
 export function leafModel() {
   const v = new Vox(), c = hsl(115, .5, .4), pale = hsl(85, .5, .68);
   for (let y = -9; y <= 13; y++) {
