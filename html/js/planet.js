@@ -294,6 +294,10 @@ export function buildTerrain(info, earthStage = 0) {
     const y = Math.max(...under.map(c => H[c]));
     for (const c of under) t.trunk[c] = y - H[c] + 1;
     t.table = { x: wrap(tx + 1), y, z: wrap(tz + .5) };
+    // 写真の掲示ボード。テーブルの反対側に置く（5×1ブロック、高さ3）
+    const bx = Math.floor(t.rocket.x) - 8, foot = [0, 1, 2, 3, 4].map(dx => cell(bx + dx, tz)), by = Math.max(...foot.map(c => H[c]));
+    for (const c of foot) t.trunk[c] = by - H[c] + 3;
+    t.board = { x: wrap(bx + 2.5), y: by, z: wrap(tz + .5) };
   }
 
   t.height = (x, z) => H[cell(x, z)];

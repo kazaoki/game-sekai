@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { planetInfo, wrapDelta, EARTH_GOAL } from './planet.js';
 import { planetSpecies, RARITY, TEMPER, FEEDS, needOf, hintText, zoneText } from './species.js';
-import { World, Portrait, HALF_DAY, VIEW } from './world.js';
+import { World, Portrait, HALF_DAY, VIEW, BOARD_SLOTS } from './world.js';
 import { FOLLOWERS } from './life.js';
 import { Player, EYE } from './player.js';
 import * as store from './store.js';
@@ -80,7 +80,7 @@ async function persist() {
 let saveTimer = 0;
 async function autosave() {
   saveTimer = 0;
-  if (busy || !save.started || !['play', 'pause', 'book', 'bag', 'give', 'cook', 'travel'].includes(mode)) return;
+  if (busy || !save.started || !['play', 'pause', 'book', 'bag', 'give', 'cook', 'board', 'travel'].includes(mode)) return;
   const r = v => Math.round(v * 100) / 100, p = player;
   const pos = { planet: save.current, x: r(p.x), y: r(p.y), z: r(p.z), yaw: r(p.yaw), pitch: r(p.pitch) };
   if (JSON.stringify(pos) === JSON.stringify(save.pos)) return;
@@ -108,6 +108,7 @@ function loadWorld(index) {
   findView();
   world.setFlags(flagsHere());
   world.setDishes(save.dishes);
+  world.setBoard(save.board.map(photoOf));
   world.setPickups([...world.terrain.powders, ...world.terrain.drops].filter(p => !(save.picked[index] || []).includes(p.id)));
   world.life.onFriend = befriend;
   map.setWorld(world);
@@ -153,7 +154,7 @@ function story(lines) {
 const fade = async clear => { $('fade').classList.toggle('clear', clear); await wait(620); };
 
 function play() {
-  for (const id of ['title', 'story', 'pause', 'travel', 'book', 'bag', 'give', 'cook']) show(id, false);
+  for (const id of ['title', 'story', 'pause', 'travel', 'book', 'bag', 'give', 'cook', 'board']) show(id, false);
   show('hud');
   mode = 'play';
   sound.quiet(false);
@@ -367,6 +368,45 @@ function cook(id) {
 $('dishes').onclick = e => { const li = e.target.closest('li'); if (li) cook(li.dataset.cook); };
 $('cook-close').onclick = play;
 
+// ---- 掲示ボード ----
+// 地球のロケットの横。これまでに撮った写真から3枚まで選んで貼る。save.board には、地球の写真は「e:番号」、星の写真は「星:種」で覚える
+const nearBoard = () => { const b = world.terrain.board; return !!b && Math.abs(wrapDelta(b.x - player.x)) < 3.3 && Math.abs(wrapDelta(b.z - player.z)) < 2.8 && Math.abs(player.y - b.y) < 2.5; };
+const shotKey = s => `e:${s.id}`;
+const photoOf = key => (key.startsWith('e:') ? shots.find(s => shotKey(s) === key) : finds.get(key))?.photo;
+let boardTab = 0;
+function openBoard() {
+  mode = 'board'; release(); autosave(); sound.fx('open');
+  boardTab = 0;
+  drawBoard();
+  show('board');
+}
+function drawBoard() {
+  const focus = document.activeElement?.dataset, kind = ['pin', 'tab', 'off'].find(k => focus?.[k]), was = kind && focus[kind], full = save.board.length >= BOARD_SLOTS;
+  $('board-count').textContent = `${save.board.length} / ${BOARD_SLOTS}`;
+  $('board-note').textContent = full ? '3枚とも掲示している。入れかえるときは、先に1枚はずす。' : '写真を選ぶと掲示する。もう一度選ぶとはずす。掲示している地球の写真は、16枚をこえても消えない。';
+  $('board-now').innerHTML = Array.from({ length: BOARD_SLOTS }, (_, i) => save.board[i] ? `<button data-off="${save.board[i]}" aria-label="${i + 1}枚目をはずす"><img src="${photoOf(save.board[i])}" alt=""></button>` : '<span></span>').join('');
+  const stars = Array.from({ length: save.visited }, (_, k) => k + 1).filter(countOf);
+  $('board-tabs').innerHTML = `<button data-tab="0" aria-pressed="${!boardTab}">地球 ${shots.length}</button>` + stars.map(p => `<button data-tab="${p}" aria-pressed="${p === boardTab}">${esc(planetOf(p).info.name)} ${countOf(p)}</button>`).join('');
+  const list = boardTab ? planetOf(boardTab).species.filter(d => found(boardTab, d.i)).map(d => ({ key: `${boardTab}:${d.i}`, name: d.name })) : [...shots].reverse().map(s => ({ key: shotKey(s), name: shotName(s) }));
+  $('board-grid').innerHTML = list.map(({ key, name }) => { const on = save.board.includes(key); return `<button data-pin="${key}" aria-pressed="${on}" class="${full && !on ? 'wait' : ''}"><img src="${photoOf(key)}" alt="">${esc(name)}${on ? '<b>掲示中</b>' : ''}</button>`; }).join('')
+    || '<p>地球で撮った写真は、まだない。カメラを構えて撮ってみよう。</p>';
+  // 描き直しても、キーやゲームパッドで選んでいた場所を保つ
+  if (kind) ($('board').querySelector(`[data-${kind}="${was}"]`) || $('board').querySelector(`[data-pin="${was}"]`))?.focus();
+}
+function pin(key) {
+  const at = save.board.indexOf(key);
+  if (at < 0 && save.board.length >= BOARD_SLOTS) return sound.fx('denied');
+  if (at < 0) { if (!photoOf(key)) return; save.board.push(key); sound.fx('flag'); } else { save.board.splice(at, 1); sound.fx('unflag'); }
+  world.setBoard(save.board.map(photoOf));
+  persist();
+  drawBoard();
+}
+$('board').onclick = e => {
+  const d = e.target.closest('button')?.dataset;
+  if (d?.tab) { boardTab = +d.tab; drawBoard(); $('board-grid').scrollTop = 0; } else if (d?.pin || d?.off) pin(d.pin || d.off);
+};
+$('board-close').onclick = play;
+
 // ロケットのそばに戻る
 function goHome() {
   world.particles.burst(20, { x: player.x, y: player.y + 1, z: player.z }, 3, { life: .5, size: .12, drag: 2, color: hsl(190, .6, .85) });
@@ -571,7 +611,7 @@ function drawAlbum() {
     || `<p style="grid-column:1/-1">地球で撮った写真が、ここに${ALBUM}枚まで残ります。${save.visited ? '' : '星の図鑑は、ロケットに乗って最初の星へ出かけると記録できます。'}</p>`;
   $('detail').innerHTML = !s ? '' : `<img src="${s.photo}" alt=""><h3>${esc(shotName(s))}</h3>
     <dl><dt>撮った日</dt><dd>${new Date(s.at).toLocaleDateString('ja-JP')}</dd>${s.who.length ? `<dt>写ったもの</dt><dd>${s.who.map(w => `${esc(w.name)}（${esc(planetOf(w.from).info.name)}）`).join('<br>')}</dd>` : ''}</dl>
-    <p>${ALBUM}枚をこえると、古い写真から消える。</p>`;
+    <p>${save.board.includes(shotKey(s)) ? '掲示ボードに貼っている。はずすまで消えない。' : `${ALBUM}枚をこえると、古い写真から消える。`}</p>`;
 }
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { bookPlanet = +b.dataset.p; bookPick = 0; drawBook(); } };
 $('grid').onclick = e => { const b = e.target.closest('button'); if (b) { bookPick = +b.dataset.s; drawBook(); } };
@@ -637,10 +677,10 @@ function openCard(def, photo, others) {
 }
 function closeCard() { card = null; show('card', false); }
 
-// 地球で撮った写真を残す。いっぱいなら、古いものから消す
+// 地球で撮った写真を残す。いっぱいなら、掲示していないもののうち古いものから消す
 async function keepShot(photo, who) {
   shots.push({ id: (shots.at(-1)?.id || 0) + 1, at: Date.now(), photo, who });
-  while (shots.length > ALBUM) shots.shift();
+  while (shots.length > ALBUM) shots.splice(shots.findIndex(s => !save.board.includes(shotKey(s))), 1);
   try { await store.putShots(shots); } catch { toast('写真を保存できませんでした', 'ブラウザの空き容量を確認してください'); }
 }
 
@@ -706,6 +746,8 @@ async function shoot() {
 }
 
 // ---- 入力 ----
+// そばにある、使えるもの。[キー, 画面に出す文, すること]
+const spot = () => nearTable() ? ['E', '料理する', openCook] : nearBoard() ? ['E', '写真を掲示する', openBoard] : nearRocket() ? ['E', 'ロケットに乗る', openTravel] : flagNear() ? ['T', '旗を抜く', toggleFlag] : null;
 const nearRocket = () => { const r = world.terrain.rocket; return Math.hypot(wrapDelta(r.x - player.x), wrapDelta(r.z - player.z)) < 4.6; };
 
 for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(type, () => sound.unlock(), true);
@@ -732,7 +774,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') return toggleMute();
   if (mode === 'book' && (e.code === 'Tab' || e.code === 'Escape')) { sound.fx('close'); return play(); }
   if (mode === 'bag' && ['KeyI', 'Escape', 'Tab'].includes(e.code)) { sound.fx('close'); return play(); }
-  if (['give', 'cook'].includes(mode) && ['KeyE', 'Escape'].includes(e.code)) { sound.fx('close'); return play(); }
+  if (['give', 'cook', 'board'].includes(mode) && ['KeyE', 'Escape'].includes(e.code)) { sound.fx('close'); return play(); }
   if (mode === 'travel' && e.code === 'Escape') return play();
   if (mode === 'pause' && e.code === 'Escape') return play();
   if (mode === 'cut' && ['Space', 'Enter'].includes(e.code)) { e.preventDefault(); return skipCut(); }
@@ -747,7 +789,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyT') toggleFlag();
   if (e.code === 'KeyH') firework();
   if (e.code === 'KeyN') { map.toggle(); sound.fx('click'); }
-  if (e.code === 'KeyE') nearTable() ? openCook() : nearRocket() ? openTravel() : feed();
+  if (e.code === 'KeyE') { const s = spot(); s?.[0] === 'E' ? s[2]() : feed(); }
   if (e.code === 'KeyR') goHome();
 });
 
@@ -762,7 +804,7 @@ const ACTS = {
   sub: () => aiming() ? aimToggle = false : switchHand(),
   book: openBook, bag: openBag, fire: firework, flag: toggleFlag, pause,
   map: () => { map.toggle(); sound.fx('click'); },
-  prompt: () => nearTable() ? openCook() : nearRocket() ? openTravel() : flagNear() ? toggleFlag() : feed(),
+  prompt: () => (spot()?.[2] || feed)(),
 };
 const fingers = new Touch($('view'), $('pad'), $('stick'), [$('map'), $('prompt'), $('card')], { look: (dx, dy) => mode === 'play' && look(dx, dy, .0052), act: name => mode === 'play' && ACTS[name]() });
 function setTouch(on) {
@@ -798,7 +840,7 @@ function choices() {
 }
 function padBack() {
   if (mode === 'title') return show('confirm', false);
-  if (['book', 'bag', 'give', 'cook', 'travel', 'pause'].includes(mode)) { sound.fx('close'); play(); }
+  if (['book', 'bag', 'give', 'cook', 'board', 'travel', 'pause'].includes(mode)) { sound.fx('close'); play(); }
 }
 function padMenu(g, dt) {
   const list = choices(), at = list.indexOf(document.activeElement), tilt = Math.abs(g.ly) > Math.abs(g.lx) ? g.ly : g.lx;
@@ -829,8 +871,8 @@ function padFrame(dt) {
   if (h[8]) pause();
   else if (h[9]) openBag();
   else if (h[12]) openBook();
-  // X：構えていれば撮影。ロケット・テーブル・旗のそばではその操作。武器を持っていれば攻撃、カメラなら好物をあげる
-  else if (h[2]) aiming() ? shoot() : nearTable() || nearRocket() || flagNear() ? ACTS.prompt() : armed() ? strike() : feed();
+  // X：構えていれば撮影。ロケット・テーブル・掲示ボード・旗のそばではその操作。武器を持っていれば攻撃、カメラなら好物をあげる
+  else if (h[2]) aiming() ? shoot() : spot() ? ACTS.prompt() : armed() ? strike() : feed();
   else if (h[3]) firework();
   else if (h[4]) switchHand('weapon');
   else if (h[5]) switchHand('camera');
@@ -883,7 +925,7 @@ function toTitle() {
   show('note', oldSave);
   if (save?.started) $('continue').textContent = `つづきから（${planetOf(save.current).info.name}）`;
 }
-const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, { powder: 1, flag: 3 }[id] || 0])), flags: {}, hint: null, keepSea: [], tastes: [], dishes: [], picked: {}, seen: {} });
+const blank = () => ({ version: VERSION, clock: 60, play: 0, seed: 20261, current: 0, visited: 0, started: false, ended: false, seenStage: 0, held: 'camera', items: Object.fromEntries(Object.keys(ITEMS).map(id => [id, { powder: 1, flag: 3 }[id] || 0])), flags: {}, hint: null, keepSea: [], tastes: [], dishes: [], board: [], picked: {}, seen: {} });
 let oldSave = false; // 今の版では読めない、前の版のセーブがある
 async function newGame() {
   if (busy) return;
@@ -1042,9 +1084,8 @@ function loop(now) {
     $('home').firstElementChild.style.transform = `rotate(${Math.atan2(dx, -dz) + player.yaw}rad)`;
     $('home').lastElementChild.textContent = `ロケット ${Math.round(Math.hypot(dx, dz))}m`;
     drawClock();
-    const table = nearTable(), near = !table && nearRocket(), flag = !table && !near && flagNear();
-    const pet = !table && !near && !flag && !(pad && armed()) && !aim && mode === 'play' && feedTarget();
-    const [key, say] = table ? ['E', '料理する'] : near ? ['E', 'ロケットに乗る'] : flag ? ['T', '旗を抜く'] : pet ? feedSay(pet) : ['', ''];
+    const here = spot(), pet = !here && !(pad && armed()) && !aim && mode === 'play' && feedTarget();
+    const [key, say] = here || (pet ? feedSay(pet) : ['', '']);
     show('prompt', !!say && !aim);
     const html = `${touch || !key ? '' : `<kbd>${pad ? PAD_KEY[key] : key}</kbd>`}${say}`;
     if (say && html !== promptText) $('prompt').innerHTML = promptText = html;
@@ -1072,7 +1113,7 @@ try {
   // 深い水の種がサメかイルカに決まる前に撮影した星は、図鑑と食いちがわないよう元の種のままにする
   if (save && !save.keepSea) save.keepSea = Array.from({ length: save.visited }, (_, k) => k + 1).filter(p => finds.has(`${p}:8`));
   // アイテムが2種類だったころのセーブ。ヤクソウは葉っぱとして引き継ぐ
-  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; save.dishes ??= []; save.picked ??= {}; save.seen ??= {}; }
+  if (save) { const { herb = 0, ...own } = save.items; save.items = { ...blank().items, ...own }; save.items.leaf += herb; save.tastes ??= []; save.dishes ??= []; save.board = (save.board || []).filter(photoOf); save.picked ??= {}; save.seen ??= {}; }
 } catch { save = null; }
 save ??= { ...blank(), clock: 120 };
 loadWorld(save.current);

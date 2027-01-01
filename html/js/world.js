@@ -152,6 +152,20 @@ function tableModel() {
   return g;
 }
 
+// 地球の掲示ボード。写真を3枚まで貼れる。南を向いている
+export const BOARD_SLOTS = 3;
+const PHOTO_W = 1.44, slotX = i => (i - 1) * 1.58;
+function boardModel() {
+  const b = new Boxes(), wood = hsl(28, .42, .36), dark = hsl(26, .4, .26), cork = hsl(34, .42, .6), empty = hsl(34, .34, .52);
+  for (const x of [-2.4, 2.4]) b.add(.2, 2.9, .2, x, 1.45, 0, dark);
+  b.add(4.8, 1.5, .1, 0, 1.75, 0, cork).add(5, .12, .2, 0, .98, 0, wood).add(5, .12, .2, 0, 2.52, 0, wood).add(5.3, .1, .8, 0, 2.95, 0, wood);
+  for (let i = 0; i < BOARD_SLOTS; i++) b.add(PHOTO_W, PHOTO_W * .75, .02, slotX(i), 1.75, .055, empty);
+  const m = new THREE.Mesh(b.geometry(), bodyMat), g = new THREE.Group();
+  m.castShadow = m.receiveShadow = true;
+  g.add(m);
+  return g;
+}
+
 function rocketModel() {
   const b = new Boxes(), white = hsl(40, .15, .88), red = hsl(14, .75, .52), dark = hsl(210, .2, .25), glass = hsl(190, .6, .62);
   const ring = (r, h, y, c) => b.add(r * 2, h, r * 1.2, 0, y, 0, c).add(r * 1.2, h, r * 2, 0, y, 0, c).add(r * 1.64, h, r * 1.64, 0, y, 0, c);
@@ -196,6 +210,8 @@ export class World {
     this.pickups = []; this.pickGeo = {};
     this.dishes = [];
     if (this.terrain.table) { this.table = tableModel(); this.trash.push(this.table.children[0].geometry); this.scene.add(this.table); }
+    this.posters = [];
+    if (this.terrain.board) { this.board = boardModel(); this.trash.push(this.board.children[0].geometry); this.scene.add(this.board); }
     this.lamp = new THREE.PointLight(LAMP, 0, 26, 1); // 洞窟で足もとを照らす明かり
     this.scene.add(this.lamp);
     this.dim = 0;
@@ -325,6 +341,35 @@ export class World {
     });
   }
 
+  // 掲示ボードに貼る写真。urls は左から順
+  setBoard(urls) {
+    if (!this.board) return;
+    this.clearBoard();
+    this.posters = urls.map((url, i) => {
+      const map = new THREE.TextureLoader().load(url);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 4;
+      const b = new Boxes().add(PHOTO_W + .08, PHOTO_W * .75 + .08, .03, 0, 0, 0, hsl(0, 0, .95)).add(.09, .09, .06, 0, PHOTO_W * .375 - .01, .04, hsl(14, .8, .55));
+      // 夜でもうっすら見えるように、写真を少しだけ光らせる
+      const photo = new THREE.Mesh(new THREE.PlaneGeometry(PHOTO_W, PHOTO_W * .75), new THREE.MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: .25 }));
+      const g = new THREE.Group();
+      photo.position.z = .02;
+      photo.receiveShadow = true;
+      g.add(new THREE.Mesh(b.geometry(), bodyMat), photo);
+      g.position.set(slotX(i), 1.75, .08); g.rotation.z = [.02, -.015, .025][i];
+      this.board.add(g);
+      return g;
+    });
+  }
+  clearBoard() {
+    for (const g of this.posters) {
+      const [back, photo] = g.children;
+      this.board.remove(g);
+      back.geometry.dispose(); photo.geometry.dispose(); photo.material.map.dispose(); photo.material.dispose();
+    }
+    this.posters = [];
+  }
+
   // 時刻に合わせて、空の色・光・太陽と月を動かす
   light(px, py, pz) {
     const T = this.clock % (HALF_DAY * 2), n = this.tones, ease = x => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); };
@@ -394,6 +439,7 @@ export class World {
       // 全部そろったら、テーブルがきらめく
       if (this.dishes.length === RECIPES.length && Math.random() < dt * 14) this.particles.emit({ x: b.x + (Math.random() - .5) * 2, y: b.y + 1.2, z: b.z + (Math.random() - .5) * 5, vy: .7 + Math.random(), life: 1, size: .07, color: hsl(46 + Math.random() * 40, 1, .72) });
     }
+    if (this.board) { const b = t.board; this.board.position.set(px + wrapDelta(b.x - px), b.y, pz + wrapDelta(b.z - pz)); }
     for (const f of this.flags) f.m.position.set(px + wrapDelta(f.x - px), f.y, pz + wrapDelta(f.z - pz));
     for (const p of this.pickups) {
       p.g.visible = Math.hypot(wrapDelta(p.x - px), wrapDelta(p.z - pz)) < VIEW.r;
@@ -407,6 +453,7 @@ export class World {
   }
 
   dispose() {
+    this.clearBoard();
     this.trash.forEach(x => x.dispose());
     this.sun.dispose();
   }
